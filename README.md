@@ -53,6 +53,8 @@ flowchart TD
    1. `verifyStorageRoot(commitProof, registrar, accountProof)`: the commit is valid and fresh on L1, and the account proof gives the registrar's storage root.
    2. `verifyStorageValues(storageRoot, slots, proof)`: the name's header slot and its `NameProof.dataSlots` data slots, which must agree with the header's length. Unset slots are proven absent. All slots share one proof, so a verifier can share work between them.
 
+   On the namespace itself, `{coinType}.reverse`, it answers `addr(node, coinType)` with the registrar's address, as ENSIP-19 specifies, directly (no lookup); any other coin type gets an empty address.
+
 The serving rules are the same on every chain: the gateway serves the newest valid commit (a commit becomes valid on finalized L1, so a client reading at latest is already past it, and stops being valid on latest L1, as the verifier does; `GATEWAY_SERVE_DELAY_SEC` can hold a new commit back a few seconds for clients reading at finalized), and verifiers reject commits that are too stale (`maxL2SequenceLag` behind the anchor on OP, `maxL2BlockLag` on Linea, `maxL1BlockLag` for the batch inbox, `maxAgeL1Blocks` on Arbitrum): otherwise a gateway could prove a name from before it was changed. If the indexer stops listing the gateway's newest commit as valid (invalid, pending again, or unknown to a rebuilt indexer), the gateway rewinds to its newest held commit and patches from there, or loads a snapshot if it holds none. If the indexer no longer has the commit a gateway asks to patch from, the gateway falls back to a snapshot.
 
 ## Packages

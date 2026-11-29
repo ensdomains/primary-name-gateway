@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {IAddressResolver} from "./interfaces/IAddressResolver.sol";
 import {IExtendedResolver} from "./interfaces/IExtendedResolver.sol";
 import {INameResolver} from "./interfaces/INameResolver.sol";
 import {IL2StorageVerifier} from "./interfaces/IL2StorageVerifier.sol";
@@ -22,7 +23,8 @@ struct NameProof {
 /// @title L2ReverseResolver
 /// @notice ENSIP-19 reverse resolver for one L2: resolves `name()` for `{addr}.{coinType}.reverse`
 ///         by reading the L2ReverseRegistrar's `mapping(address => string)` (at `namesSlot`) via CCIP-Read,
-///         and verifying the storage proofs against L1 with an `IL2StorageVerifier`.
+///         and verifying the storage proofs against L1 with an `IL2StorageVerifier`. On the namespace
+///         itself, `{coinType}.reverse`, `addr(node, coinType)` is the registrar (ENSIP-19).
 /// @dev See docs/registrar.md for the registrar storage layouts.
 contract L2ReverseResolver is IExtendedResolver {
     /// @dev EIP-3668
@@ -65,8 +67,13 @@ contract L2ReverseResolver is IExtendedResolver {
         return _urls;
     }
 
-    /// @notice ENSIP-10: only `name(bytes32)` for `{addr}.{coinType}.reverse` is supported.
+    /// @notice ENSIP-10: `name(bytes32)` for `{addr}.{coinType}.reverse`, and `addr(bytes32, uint256)` for
+    ///         `{coinType}.reverse`: the registrar's address for this coin type, empty for any other.
     function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory) {
+        if (bytes4(data) == IAddressResolver.addr.selector && keccak256(name) == _parentHash) {
+            (, uint256 coinType_) = abi.decode(data[4:], (bytes32, uint256));
+            return abi.encode(coinType_ == coinType ? abi.encodePacked(registrar) : new bytes(0));
+        }
         if (bytes4(data) != INameResolver.name.selector) revert UnsupportedResolverProfile(bytes4(data));
         address addr = parseName(name);
         revert OffchainLookup(
