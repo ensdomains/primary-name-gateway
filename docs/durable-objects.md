@@ -47,7 +47,7 @@ The design already makes the gateway a good fit:
 
   `put` runs in one transaction, so each patch or snapshot page is applied whole or not at all.
 - **No in-memory state.** The gateway keeps everything in its store, including the deployment, held commits, the head, and a snapshot cursor (only `/status`'s `lastSync` and counters are per instance). Eviction and hibernation cost nothing: a new instance reads the same SQLite database and carries on with patches.
-- **Snapshots are resumable.** The cursor is saved after each page, so an alarm that's cut short resumes on the next run.
+- **Snapshots are paged and resumable.** Every gateway loads a snapshot page by page from `/snapshot`, saving the cursor after each page. `snapshotPageLimit` sets the page size and `maxSnapshotPages` how many pages one `sync()` loads, so each alarm stays within its budget and the next one resumes. If the indexer has dropped the commit meanwhile (it keeps its newest valid commits only), the gateway starts a newer commit's snapshot instead.
 - **Requests are cheap.** A proof reads 5 rows per slot (4 trunk nodes and the limb on its key path), and the gateway hashes nothing but slot keys and one root per loaded commit. That fits the single-threaded model easily.
 - **Steady-state syncs are cheap.** Apart from the first snapshot, a sync is two small requests (`/status` and `/commits`) and, when a commit arrives, a patch of tens to hundreds of rows. `SqlNodeStore.prune` is incremental: `put` records the paths it writes in `trie_dirty`, and a prune only looks at those. Only the first prune after a snapshot is a full pass. Even with one row per node (Base's 5M), a prune took under a millisecond after a patch and nothing when there's nothing new, where a full pass on every sync took about 1.6 s.
 - **`src/index.ts` is runtime-agnostic:** no bun or node imports. Bun-only code lives in `src/main.ts` and `src/sqlite.ts`.
@@ -76,6 +76,8 @@ export class Gateway extends DurableObject<Env> {
 			indexerURLs: env.INDEXER_URL.split(","), // in priority order: the rest are backups
 			keepCommits: 2,
 			serveDelaySec: 0,
+			snapshotPageLimit: 10_000, // ~1.8 MB pages on Base, well inside a Worker's 128 MB
+			maxSnapshotPages: 100, // per alarm
 		});
 		this.handler = createGatewayHandler(this.gateway); // the deployment comes from the indexer
 		// start syncing on first use
@@ -94,7 +96,8 @@ export class Gateway extends DurableObject<Env> {
 		} catch (err) {
 			console.error("sync failed:", err); // retried at the next poll, not by the alarm's own retries
 		} finally {
-			await this.ctx.storage.setAlarm(Date.now() + POLL_MS);
+			// a snapshot in progress continues at once; otherwise poll
+			await this.ctx.storage.setAlarm(Date.now() + (this.gateway.snapshotting ? 0 : POLL_MS));
 		}
 	}
 }
@@ -110,8 +113,9 @@ Wrangler config (see [get started](https://developers.cloudflare.com/durable-obj
 
 | limit (Cloudflare docs) | what it means here |
 |---|---|
-| 30 s CPU per invocation by default, configurable up to 5 minutes (`limits.cpu_ms`); alarm handlers have 15 minutes of wall time | A steady-state sync takes milliseconds. A first snapshot does not: Base's is 102 pages (about 70,000 chunk rows, 393 MB gzipped); a bun gateway loads it in about 30 s. That spans many alarms (see Open). |
-| 10 GB storage per object | Base's chunks take about 0.6 GB in SQLite, and the gateway holds one copy plus the chunks that changed since its oldest held commit. |
+| 30 s CPU per invocation by default, configurable up to 5 minutes (`limits.cpu_ms`); alarm handlers have 15 minutes of wall time | A steady-state sync takes milliseconds. A first snapshot does not. Measured on Base (2026-12-01, commit 26746, 69,905 chunk rows) with a bun gateway on SQLite: 102 pages of ~9 MB JSON (the indexer's default page), 10.3 s of gateway CPU and 57 s of wall time, mostly waiting on the indexer; with `snapshotPageLimit: 10_000`, 506 pages of ~1.8 MB, 10.8 s CPU, 64 s wall. Waiting doesn't count as CPU, so the CPU fits one alarm; `maxSnapshotPages: 100` makes it about 6 alarms of ~2 s CPU each, re-armed at once. Durable Object storage writes weren't measured. |
+| 10 GB storage per object | Base's chunks took 570 MB in SQLite (2026-12-01), and the gateway holds one copy plus the chunks that changed since its oldest held commit. |
+| 128 MB memory per isolate | A page is parsed whole: the indexer's default Base page is ~9 MB of JSON, so a smaller `snapshotPageLimit` (10,000 nodes: ~1.8 MB) leaves room. |
 | rows written: Free 100,000/day; Paid 50 million/month included, then $1.00/million | Every trie row put or pruned is a row written, and after the first prune each patch row is also recorded once in `trie_dirty`. Rows are chunks (see [optimism.md](optimism.md#chunks)): a Base snapshot is about 70,000 rows, which fits a day of the Free plan. After that, a patch is a few hundred rows per commit. Linea's and Optimism's registrars are tiny. |
 | rows read: Paid 25 billion/month included | A proof reads 5 rows per slot (4 trunk nodes and 1 limb). |
 | about 1,000 requests per second per object (soft) | One object serves one chain's requests one at a time. To serve more, run more objects (each a full copy that syncs on its own), for example one per region. |
@@ -130,6 +134,6 @@ It runs as a normal process. Gateways only read `/status` (the deployment), `/co
 
 ## Open
 
-- **Bounded sync work.** `sync()` loads a whole snapshot in one call. In a Durable Object, each alarm should do a bounded amount, such as a fixed number of pages, and leave the rest to the next alarm. Today that relies on the saved cursor surviving an invocation that runs out of CPU. A `maxPages` option on `sync()` would make it explicit.
-- **Requests during the first snapshot.** Until a commit is held, `proveName` has nothing to prove from and the request fails. Serving can start once the first snapshot completes.
+- **Requests during the first snapshot.** Until a commit is held, CCIP-Read answers 503 ("no commit yet"). Serving starts once the first snapshot completes, about a minute on Base.
+- **When a restart isn't fast.** Restarts and evictions resume from the store with patches. A full snapshot happens again only if the gateway falls further behind than the indexer's retained commits (24 valid commits, about 8 hours on Base), the indexer is rebuilt or serves another deployment, or the store's format changes.
 - **One object per chain.** Read scaling means more objects, each syncing its own copy from the indexer.

@@ -30,6 +30,11 @@ export type GatewayConfig = {
 	// finalized L1, and validity only grows with L1, so a client reading at latest is already past it; a
 	// delay only helps clients that read at finalized on a node that saw finality a little later.
 	serveDelaySec?: number;
+	// A snapshot's page size (the indexer's /snapshot limit; default: the indexer's maximum), and how many
+	// pages one sync() loads (default: all). Bounding both keeps a sync within a budget, such as a Durable
+	// Object alarm's CPU time: a snapshot then spans syncs, resuming from the saved cursor.
+	snapshotPageLimit?: number;
+	maxSnapshotPages?: number;
 	log?: Log | ((...args: unknown[]) => void);
 	fetch?: typeof fetch;
 };
@@ -127,7 +132,7 @@ export class RegistrarGateway {
 		}
 		await this.chooseIndexer();
 		const resume = this.store.getMeta(META_BOOTSTRAP);
-		if (resume) await this.bootstrap(JSON.parse(resume));
+		if (resume && (await this.bootstrap(JSON.parse(resume))) === "partial") return; // more next sync
 
 		const targets: Commit[] = await this.fetchJSON(`/commits?status=valid&limit=${keep}`);
 		targets.sort((a, b) => a.l2Block - b.l2Block || a.id - b.id);
@@ -161,8 +166,9 @@ export class RegistrarGateway {
 			} else if (head && (await this.applyPatch(head, target))) {
 				held.push(target);
 			} else {
-				await this.bootstrap({ commit: target, after: null });
-				held = [target];
+				const loaded = await this.bootstrap({ commit: target, after: null });
+				if (loaded === "partial") return; // more next sync
+				held = loaded === "done" ? [target] : [];
 			}
 			this.setHeld(held);
 		}
@@ -189,8 +195,10 @@ export class RegistrarGateway {
 		return true;
 	}
 
-	// load a full snapshot (resumable: the cursor is saved after each page)
-	private async bootstrap({ commit, after }: Bootstrap) {
+	// Load a full snapshot, resumable: the cursor is saved after each page. "partial": maxSnapshotPages
+	// reached, the rest next sync. "gone": the indexer no longer keeps the commit's trie (it keeps its newest
+	// valid commits only), so a newer commit's snapshot replaces it.
+	private async bootstrap({ commit, after }: Bootstrap): Promise<"done" | "partial" | "gone"> {
 		if (after === null) {
 			this.store.clear();
 			this.setHeld([]);
@@ -200,13 +208,20 @@ export class RegistrarGateway {
 		this.log(
 			`${after === null ? "loading" : "resuming"} the snapshot of commit ${commit.id} (L2 block ${commit.l2Block})`,
 		);
+		const { snapshotPageLimit, maxSnapshotPages } = this.config;
 		const t0 = Date.now();
 		let rows = 0;
 		let pages = 0;
 		let shown = t0;
 		for (;;) {
-			const query = after === null ? "" : `&after=${after}`;
+			const query = `${after === null ? "" : `&after=${after}`}${snapshotPageLimit ? `&limit=${snapshotPageLimit}` : ""}`;
 			const res = await this.fetchRaw(`/snapshot?commit=${commit.id}${query}`);
+			if (res.status === 404) {
+				this.store.setMeta(META_BOOTSTRAP, undefined);
+				this.store.clear();
+				this.log.warn(`the indexer no longer has commit ${commit.id}: loading a newer snapshot`);
+				return "gone";
+			}
 			if (!res.ok) throw new Error(`snapshot ${commit.id}: ${res.status} ${await res.text()}`);
 			this.checkFormat(res, commit);
 			const page = (await res.json()) as SnapshotPage;
@@ -222,6 +237,10 @@ export class RegistrarGateway {
 			if (page.next === null) break;
 			after = page.next;
 			this.store.setMeta(META_BOOTSTRAP, JSON.stringify({ commit, after }));
+			if (maxSnapshotPages && pages >= maxSnapshotPages) {
+				this.stats.rows += rows;
+				return "partial";
+			}
 		}
 		this.store.setMeta(META_BOOTSTRAP, undefined);
 		if (!this.checkRoot(commit)) throw new Error(`snapshot of commit ${commit.id} has the wrong root`);
@@ -233,6 +252,12 @@ export class RegistrarGateway {
 		this.log.ok(
 			`holding commit ${commit.id}: L2 block ${commit.l2Block} (snapshot, ${rows.toLocaleString("en-US")} rows, ${sec}s)`,
 		);
+		return "done";
+	}
+
+	// a snapshot is part-way loaded (it resumes at the next sync)
+	get snapshotting(): boolean {
+		return this.store.getMeta(META_BOOTSTRAP) !== undefined;
 	}
 
 	// The first indexer, in priority order, whose /status answers. The primary (the first) decides the

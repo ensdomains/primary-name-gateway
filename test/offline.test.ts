@@ -605,4 +605,59 @@ describe("offline e2e", () => {
 		expect(back.trie.has(newest.id)).toBeTrue(); // rebuilt from the newest trie
 		expect(back.snapshot(newest.id, undefined, 1e6)?.rows).toEqual(rows);
 	}, 60_000);
+
+	test("a snapshot spans syncs with maxSnapshotPages; one whose commit the indexer dropped starts over", async () => {
+		const gone = new Set<number>(); // commits whose tries the indexer no longer keeps
+		const logs: string[] = [];
+		const config = {
+			...gatewayConfig,
+			snapshotPageLimit: 2,
+			maxSnapshotPages: 1,
+			log: (...a: unknown[]) => logs.push(a.join(" ")),
+			fetch: ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+				[...gone].some((id) => String(input).includes(`/snapshot?commit=${id}&`))
+					? Promise.resolve(new Response("not found", { status: 404 }))
+					: fetch(input, init)) as typeof fetch,
+		};
+		// one page per sync, nothing served until the last
+		const g = new RegistrarGateway(new MemoryNodeStore(), config);
+		let syncs = 0;
+		do {
+			await g.sync();
+			syncs++;
+			if (g.snapshotting) expect(g.commits).toHaveLength(0);
+		} while (g.snapshotting);
+		expect(syncs).toBeGreaterThan(2);
+		expect(g.stats.snapshots).toBe(1);
+		const ref = new RegistrarGateway(new MemoryNodeStore(), gatewayConfig); // no limits
+		await ref.sync();
+		expect(g.commits.map((c) => c.id)).toEqual(ref.commits.map((c) => c.id));
+		for (const { id } of ref.commits) {
+			for (const addr of Object.values(A)) expect(g.proveName(addr, id).proof).toBe(ref.proveName(addr, id).proof);
+		}
+
+		// part-way through a snapshot, a newer commit arrives and the indexer drops the old one's trie
+		const h = new RegistrarGateway(new MemoryNodeStore(), config);
+		await h.sync();
+		expect(h.snapshotting).toBeTrue();
+		for (const c of db.getCommits("valid", 10)) gone.add(c.id);
+		rollup.setName(A.short, "while-snapshotting.eth");
+		rollup.mine();
+		const game = await propose();
+		await finalize(game);
+		await indexer.tick();
+		do await h.sync();
+		while (h.snapshotting);
+		expect(logs.some((l) => /the indexer no longer has commit \d+: loading a newer snapshot/.test(l))).toBeTrue();
+		expect(h.commits.at(-1)?.id).toBe(game.gameIndex);
+		const { proof } = h.proveName(A.short, game.gameIndex);
+		expect(
+			await l1.readContract({
+				address: resolver,
+				abi: RESOLVER_ABI,
+				functionName: "verifyName",
+				args: [A.short, proof],
+			}),
+		).toBe("while-snapshotting.eth");
+	}, 60_000);
 });
