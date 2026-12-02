@@ -8,7 +8,7 @@ Each L2 has a reverse registrar holding its [ENSIP-19](https://docs.ens.domains/
 
 ## Chains
 
-### Rollups
+### Supported Rollups
 
 Proven from what the rollup itself commits to L1. **Delay** is how far behind the L2's tip the newest provable state is. Rollups with fault proofs can accept a commitment before it's final, once it has gone unchallenged for a while (`minAgeSec` / `minAgeL1Blocks`, set on the verifier and the indexer alike), which trusts an honest challenger to act within that time.
 
@@ -16,13 +16,18 @@ Proven from what the rollup itself commits to L1. **Delay** is how far behind th
 |---|---|---|---|---|
 | [Optimism](docs/chains/optimism.md)<br>(10) | `op`<br>dispute games<br>(super roots) | 1 h | fault proofs | `minAgeSec`<br>• `0`: ~7 days (finalized)<br>• `T`: T + ~40 min–1.5 h |
 | [Base](docs/chains/base.md)<br>(8453) | `op`<br>dispute games<br>(output roots) | ~20 min | TEE proofs, challengeable with ZK | `minAgeSec`<br>• `0`: ~5 days (finalized)<br>• `T`: T + ~1 h |
-| [Arbitrum One](docs/chains/arbitrum.md)<br>(42161) | `arbitrum`<br>BoLD assertions | 1 h | fault proofs (BoLD) | `minAgeL1Blocks`<br>• `0`: ~6.5 days (confirmed)<br>• `N`: N × 12 s + ~1.2–2.2 h (1,800: 7.7 h measured) |
-| [Robinhood Chain](docs/chains/robinhood.md)<br>(4663) | `arbitrum`<br>BoLD assertions | 32 min | fault proofs (BoLD); two listed validators | `minAgeL1Blocks`<br>• `0`: ~6.5 days (confirmed)<br>• `N`: N × 12 s + ~45 min–1.3 h<br>(no ENS registrar yet; not run live) |
-| [Celo](docs/chains/celo.md)<br>(42220) | `op`<br>dispute games<br>(output roots) | 30 min | OP Succinct Lite: a challenge is answered with a ZK proof; listed proposers and challengers | `minAgeSec`<br>• `0`: ~7 days (finalized)<br>• `T`: T + ~30–60 min<br>(no ENS registrar yet: a mock) |
+| [Arbitrum One](docs/chains/arbitrum.md)<br>(42161) | `arbitrum`<br>BoLD assertions | 1 h | fault proofs (BoLD) | `minAgeL1Blocks`<br>• `0`: ~6.5 days (confirmed)<br>• `N`: N × 12 s + ~1.2–2.2 h |
 | [Scroll](docs/chains/scroll.md)<br>(534352) | `scroll`<br>ZK finalized batches | 1.3–2 h | validity proofs | ~1–3 h (final when posted) |
 | [Linea](docs/chains/linea.md)<br>(59144) | `linea`<br>ZK finalizations | a few hours | validity proofs | ~2–4 h (final when posted) |
 
 The early delays add up the time between commitments (every), the age of the L2 block a commitment names when it's posted (measured 2026-11-23: Optimism ~20 min, Base ~35 min, Arbitrum ~1 h), and L1 finality (~13 min: the indexer only accepts commits seen on finalized L1). Researched but not built: [Aztec](docs/chains/aztec.md) (32-byte addresses don't fit ENSIP-19's EVM coin types). An early Arbitrum proof is a chain of assertions from the last confirmed one (about 6.4 days back), so it costs more the smaller `minAgeL1Blocks` is: 2.1M gas at 1,800 blocks, against ~600k confirmed-only.
+
+### Upcoming Rollups
+
+| chain | kind | every | trust | delay |
+|---|---|---|---|---|
+| [Celo](docs/chains/celo.md)<br>(42220) | `op`<br>dispute games<br>(output roots) | 30 min | OP Succinct Lite: a challenge is answered with a ZK proof; listed proposers and challengers | `minAgeSec`<br>• `0`: ~7 days (finalized)<br>• `T`: T + ~30–60 min |
+| [Robinhood Chain](docs/chains/robinhood.md)<br>(4663) | `arbitrum`<br>BoLD assertions | 32 min | fault proofs (BoLD); two listed validators | `minAgeL1Blocks`<br>• `0`: ~6.5 days (confirmed)<br>• `N`: N × 12 s + ~45 min–1.3 h |
 
 ### Other
 
