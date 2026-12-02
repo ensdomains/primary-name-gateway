@@ -25,9 +25,9 @@ The rest holds on real data (2026-12-02): `AssertionCreated` decodes with the ex
 | provider | `eth_getProof` | `eth_getLogs` |
 |---|---|---|
 | `https://rpc.mainnet.chain.robinhood.com` (public) | only the last ~100 blocks (`historical state … is not available`) | up to 10,000,000 blocks per request; batches of 20 requests |
-| Alchemy (`robinhood-mainnet`) | | our app: "ROBINHOOD_MAINNET is not enabled for this app" |
-| Infura (`robinhood-mainnet`) | | our key: "project ID does not have access to this network" |
-| drpc (`robinhood`) | | our key: "Chain not allowed for this key" |
+| Alchemy (`robinhood-mainnet`) | | TODO: api access |
+| Infura (`robinhood-mainnet`) | | TODO: api access |
+| drpc (`robinhood`) | | TODO: api access |
 
 The indexer takes the registrar's proof at each assertion's L2 block, by then ~20,000+ blocks behind the head, so it needs an **archive** provider: enable Robinhood for one of the keys, or set `PROOF_RPC_URL_4663`. `ROBINHOOD` lists the public RPC as its wide-logs endpoint (first for logs and headers) but not as a fallback for anything else (`publicFallback: false`), so a missing key fails at startup rather than on every commit.
 
