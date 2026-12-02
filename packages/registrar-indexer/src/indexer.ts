@@ -4,15 +4,19 @@ import {
 	type CommitKind,
 	type Deployment,
 	type IndexerStatus,
+	isTransient,
 	type Log,
 	type TrieRow,
 	toLog,
 } from "@primary-name-gateway/shared";
+
 import type { Hex } from "viem";
 import type { IndexerDB } from "./db.js";
 import type { ChangeReader } from "./l2.js";
 import { duration, n, Progress } from "./progress.js";
 import { createIndexerTrie, type IndexerTrie, type RowPage } from "./tries.js";
+
+export { isTransient, TransientError } from "@primary-name-gateway/shared";
 
 // Finds commits on L1 and captures what the verifier will need from the L2 at that moment.
 // OPCommitSource: dispute games, LineaCommitSource: finalizations, InboxCommitSource: batcher blobs,
@@ -251,22 +255,6 @@ export class RegistrarIndexer {
 // what each source calls its commits, in logs
 export function commitName(kind: CommitKind): string {
 	return { op: "game", inbox: "batch", arbitrum: "assertion", linea: "finalization" }[kind];
-}
-
-// A failure that says nothing about the commit being indexed: the network, a provider's timeout or
-// 5xx, a rate limit. An RPC outage shouldn't use up a commit's attempts.
-export class TransientError extends Error {}
-
-export function isTransient(err: unknown): boolean {
-	type E = { name?: string; status?: number; code?: string; message?: string; cause?: unknown };
-	for (let e = err as E | undefined; e; e = e.cause as E | undefined) {
-		if (e instanceof TransientError || e instanceof TypeError) return true; // TypeError: fetch failed
-		if (e.name === "TimeoutError") return true;
-		if (e.status !== undefined && (e.status === 408 || e.status === 429 || e.status >= 500)) return true;
-		if (/^(ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR)/.test(e.code ?? "")) return true;
-		if (/too many requests|rate limit|timed? ?out|socket hang up|network error/i.test(e.message ?? "")) return true;
-	}
-	return false;
 }
 
 // The failures of each commit (game, batch, assertion, finalization) a source is trying to index. A

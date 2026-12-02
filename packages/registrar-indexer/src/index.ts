@@ -7,8 +7,9 @@ import {
 	DEPLOYMENTS,
 	type Deployment,
 	errorLine,
+	type Log,
 	redactURL,
-	rpcURL,
+	rpcURLs,
 } from "@primary-name-gateway/shared";
 import { ArbitrumCommitSource } from "./arbitrum.js";
 import { IndexerDB } from "./db.js";
@@ -59,20 +60,18 @@ export { serveIndexer } from "./server.js";
 export { KeptVersions, SqlRowLog } from "./sql-row-log.js";
 export { createIndexerTrie, type IndexerTrie, MPTIndexerTrie, RowLog } from "./tries.js";
 
-type Log = (...args: unknown[]) => void;
-
 // L2 reader + commit source for a deployment, from env
 function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; source: CommitSource } {
 	const env = process.env;
-	const l1 = createClient(deployment.l1);
+	const l1 = createClient(deployment.l1, "default", log.warn);
 	const maxAttempts = Number(env.INDEXER_MAX_ATTEMPTS ?? 5);
 	// a transient failure (network, timeout, 5xx, rate limit) doesn't count for this long
 	const transientRetrySec = Number(env.INDEXER_TRANSIENT_RETRY_SEC ?? TRANSIENT_RETRY_SEC);
 	if (deployment.kind === "op") {
 		const l2 = new RPCOPReader(
 			deployment,
-			createClient(deployment.l2, "logs"),
-			createClient(deployment.l2, "proof"),
+			createClient(deployment.l2, "logs", log.warn),
+			createClient(deployment.l2, "proof", log.warn),
 			log,
 		);
 		const source = new OPCommitSource({
@@ -92,8 +91,8 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 	if (deployment.kind === "inbox") {
 		const l2 = new RPCInboxReader(
 			deployment,
-			createClient(deployment.l2, "logs"),
-			createClient(deployment.l2, "proof"),
+			createClient(deployment.l2, "logs", log.warn),
+			createClient(deployment.l2, "proof", log.warn),
 			log,
 		);
 		let kzg: Promise<KZG> | undefined;
@@ -119,8 +118,8 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 	if (deployment.kind === "arbitrum") {
 		const l2 = new RPCInboxReader(
 			deployment,
-			createClient(deployment.l2, "logs"),
-			createClient(deployment.l2, "proof"),
+			createClient(deployment.l2, "logs", log.warn),
+			createClient(deployment.l2, "proof", log.warn),
 			log,
 		);
 		const source = new ArbitrumCommitSource({
@@ -137,8 +136,8 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 	}
 	const l2 = new RPCLineaReader(
 		deployment,
-		createClient(deployment.l2, "logs"),
-		createClient(deployment.l2, "proof"),
+		createClient(deployment.l2, "logs", log.warn),
+		createClient(deployment.l2, "proof", log.warn),
 		log,
 	);
 	const source = new LineaCommitSource({
@@ -173,13 +172,14 @@ if (import.meta.main) {
 	const db = new IndexerDB(dbPath);
 	const log = createLog();
 	log(`${chain}: ${deployment.kind} commits, L1 ${deployment.l1.id}, L2 ${deployment.l2.id}, ${dbPath}`);
-	const providers: [string, string][] = [
-		["L1", rpcURL(deployment.l1)],
-		["L2 logs", rpcURL(deployment.l2, "logs")],
-		["L2 proofs", rpcURL(deployment.l2, "proof")],
+	// each purpose's providers, in failover order
+	const providers: [string, string[]][] = [
+		["L1", rpcURLs(deployment.l1)],
+		["L2 logs", rpcURLs(deployment.l2, "logs")],
+		["L2 proofs", rpcURLs(deployment.l2, "proof")],
 	];
-	if (deployment.kind === "inbox") providers.push(["L1 beacon", beaconURL(deployment.l1)]);
-	for (const [what, url] of providers) log(`  ${what.padEnd(9)} ${redactURL(url)}`);
+	if (deployment.kind === "inbox") providers.push(["L1 beacon", [beaconURL(deployment.l1)]]);
+	for (const [what, urls] of providers) log(`  ${what.padEnd(9)} ${urls.map(redactURL).join(", then ")}`);
 	const config: IndexerConfig = {
 		chain,
 		deployment,

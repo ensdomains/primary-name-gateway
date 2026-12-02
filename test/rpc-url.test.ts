@@ -1,10 +1,18 @@
-// rpcURL (shared/chains.ts): which URL each purpose gets from the environment, and "public", which
-// never uses a key.
+// rpcURLs (shared/chains.ts): the providers each purpose gets from the environment, in failover order,
+// and "public", which never uses a key; createClient fails over along them on transient errors only.
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { ARBITRUM_MAINNET, BASE_MAINNET, OP_MAINNET, rpcURL } from "@primary-name-gateway/shared";
+import {
+	ARBITRUM_MAINNET,
+	BASE_MAINNET,
+	type ChainInfo,
+	createClient,
+	OP_MAINNET,
+	rpcURL,
+	rpcURLs,
+} from "@primary-name-gateway/shared";
 
-const VARS = ["DRPC_KEY", "ALCHEMY_KEY", "INFURA_KEY", "RPC_URL_10", "PROOF_RPC_URL_10"];
+const VARS = ["DRPC_KEY", "ALCHEMY_KEY", "INFURA_KEY", "RPC_URL_10", "PROOF_RPC_URL_10", "RPC_URL_999"];
 let saved: Record<string, string | undefined>;
 beforeEach(() => {
 	saved = Object.fromEntries(VARS.map((k) => [k, process.env[k]]));
@@ -40,4 +48,86 @@ test("public: the chain's public RPC whatever is set", () => {
 	expect(rpcURL(BASE_MAINNET.l2, "public")).toBe("https://mainnet.base.org");
 	delete process.env.DRPC_KEY;
 	expect(() => rpcURL(BASE_MAINNET.l2)).toThrow("no rpc for base");
+});
+
+test("every provider in order: explicit lists, then keys by purpose, then the public RPC", () => {
+	process.env.DRPC_KEY = "d";
+	process.env.ALCHEMY_KEY = "a";
+	process.env.INFURA_KEY = "i";
+	process.env.RPC_URL_10 = "http://one, http://two";
+	process.env.PROOF_RPC_URL_10 = "http://archive";
+	const short = (urls: string[]) => urls.map((u) => u.replace(/^https?:\/\/([^/.]+).*/, "$1"));
+	expect(short(rpcURLs(op))).toEqual(["one", "two", "lb", "optimism-mainnet", "opt-mainnet", "mainnet"]);
+	expect(short(rpcURLs(op, "proof"))).toEqual([
+		"archive",
+		"one",
+		"two",
+		"opt-mainnet",
+		"lb",
+		"optimism-mainnet",
+		"mainnet",
+	]);
+	expect(rpcURLs(op, "public")).toEqual([op.publicRPC!]);
+	// Arbitrum's wide-logs endpoint comes before the keys for logs, and again last as its public RPC: once
+	const arb = rpcURLs(ARBITRUM_MAINNET.l2, "logs");
+	expect(arb[0]).toBe(ARBITRUM_MAINNET.l2.wideLogsRPC!);
+	expect(new Set(arb).size).toBe(arb.length);
+	// Base's public RPC is never a fallback
+	expect(rpcURLs(BASE_MAINNET.l2)).not.toContain(BASE_MAINNET.l2.publicRPC!);
+	expect(rpcURL(op)).toBe("http://one");
+});
+
+// a JSON-RPC server answering eth_blockNumber, or failing as told
+function server(fail?: "503" | "rpc error") {
+	let calls = 0;
+	const s = Bun.serve({
+		port: 0,
+		fetch: async (req) => {
+			calls++;
+			if (fail === "503") return new Response("down", { status: 503 });
+			const body = (await req.json()) as { id: number } | { id: number }[]; // the client batches
+			const answer = ({ id }: { id: number }) =>
+				fail === "rpc error"
+					? { jsonrpc: "2.0", id, error: { code: -32000, message: "missing trie node" } }
+					: { jsonrpc: "2.0", id, result: "0x2a" };
+			return Response.json(Array.isArray(body) ? body.map(answer) : answer(body));
+		},
+	});
+	return { url: s.url.origin, calls: () => calls, stop: () => s.stop(true) };
+}
+
+const local: ChainInfo = { id: 999, name: "local", drpcSlug: "", alchemySlug: "" };
+
+test("createClient: a transient failure moves to the next provider, and says so", async () => {
+	const down = server("503");
+	const up = server();
+	process.env.RPC_URL_999 = `${down.url},${up.url}`;
+	const warnings: string[] = [];
+	const client = createClient(local, "logs", (...a) => warnings.push(a.join(" ")));
+	try {
+		expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(42n);
+		expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(42n);
+		expect(down.calls()).toBe(2);
+		expect(up.calls()).toBe(2);
+		expect(warnings).toHaveLength(1); // once a minute per provider
+		expect(warnings[0]).toStartWith(`local logs: ${down.url} failed (`);
+		expect(warnings[0]).toEndWith(`trying ${up.url}`);
+	} finally {
+		down.stop();
+		up.stop();
+	}
+});
+
+test("createClient: a provider's own error is the caller's, not a failover", async () => {
+	const refusing = server("rpc error");
+	const up = server();
+	process.env.RPC_URL_999 = `${refusing.url},${up.url}`;
+	const client = createClient(local, "logs", () => {});
+	try {
+		await expect(client.getBlockNumber({ cacheTime: 0 })).rejects.toThrow("missing trie node");
+		expect(up.calls()).toBe(0);
+	} finally {
+		refusing.stop();
+		up.stop();
+	}
 });

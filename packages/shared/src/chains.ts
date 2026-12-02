@@ -1,4 +1,6 @@
-import { type Address, createPublicClient, http, type PublicClient } from "viem";
+import { type Address, createPublicClient, fallback, http, type PublicClient } from "viem";
+import { isTransient } from "./errors.js";
+import { errorLine } from "./log.js";
 import { OWNABLE_LAYOUT, PLAIN_LAYOUT, type RegistrarLayout } from "./registrar.js";
 
 export type ChainInfo = {
@@ -277,27 +279,44 @@ const ORDER: Record<Exclude<RPCPurpose, "public">, ("drpc" | "alchemy" | "infura
 	proof: ["alchemy", "drpc", "infura"],
 };
 
-// PROOF_RPC_URL_<chainId> (proof only) > RPC_URL_<chainId> > DRPC_KEY / ALCHEMY_KEY / INFURA_KEY (by purpose) > public
-export function rpcURL(chain: ChainInfo, purpose: RPCPurpose = "default"): string {
+// The providers for a purpose, in order: PROOF_RPC_URL_<chainId> (proof only), RPC_URL_<chainId> (each a
+// comma-separated list), the chain's wide-logs endpoint (logs only), DRPC_KEY / ALCHEMY_KEY / INFURA_KEY
+// (ordered by purpose), then the public RPC. createClient fails over along it on transient errors.
+export function rpcURLs(chain: ChainInfo, purpose: RPCPurpose = "default"): string[] {
 	if (purpose === "public") {
 		if (!chain.publicRPC) throw new Error(`no public rpc for ${chain.name}`);
-		return chain.publicRPC;
+		return [chain.publicRPC];
 	}
 	const env = process.env;
-	const explicit = (purpose === "proof" && env[`PROOF_RPC_URL_${chain.id}`]) || env[`RPC_URL_${chain.id}`];
-	if (explicit) return explicit;
-	if (purpose === "logs" && chain.wideLogsRPC) return chain.wideLogsRPC;
-	const urls = {
+	const list = (v: string | undefined) =>
+		(v ?? "")
+			.split(",")
+			.map((u) => u.trim())
+			.filter(Boolean);
+	const urls = [
+		...(purpose === "proof" ? list(env[`PROOF_RPC_URL_${chain.id}`]) : []),
+		...list(env[`RPC_URL_${chain.id}`]),
+	];
+	if (purpose === "logs" && chain.wideLogsRPC) urls.push(chain.wideLogsRPC);
+	const keyed = {
 		drpc: env.DRPC_KEY && `https://lb.drpc.live/${chain.drpcSlug}/${env.DRPC_KEY}`,
 		alchemy: env.ALCHEMY_KEY && `https://${chain.alchemySlug}.g.alchemy.com/v2/${env.ALCHEMY_KEY}`,
 		infura: env.INFURA_KEY && chain.infuraSlug && `https://${chain.infuraSlug}.infura.io/v3/${env.INFURA_KEY}`,
 	};
 	for (const provider of ORDER[purpose]) {
-		const url = urls[provider];
-		if (url) return url;
+		const url = keyed[provider];
+		if (url) urls.push(url);
 	}
-	if (chain.publicRPC && chain.publicFallback !== false) return chain.publicRPC;
-	throw new Error(`no rpc for ${chain.name}: set RPC_URL_${chain.id}, DRPC_KEY, ALCHEMY_KEY or INFURA_KEY`);
+	if (chain.publicRPC && chain.publicFallback !== false) urls.push(chain.publicRPC);
+	if (!urls.length) {
+		throw new Error(`no rpc for ${chain.name}: set RPC_URL_${chain.id}, DRPC_KEY, ALCHEMY_KEY or INFURA_KEY`);
+	}
+	return [...new Set(urls)];
+}
+
+// the first provider for a purpose (rpcURLs)
+export function rpcURL(chain: ChainInfo, purpose: RPCPurpose = "default"): string {
+	return rpcURLs(chain, purpose)[0];
 }
 
 // BEACON_URL_<chainId> > public
@@ -307,12 +326,43 @@ export function beaconURL(chain: L1ChainInfo): string {
 	return url;
 }
 
-export function createClient(chain: ChainInfo, purpose?: RPCPurpose): PublicClient {
+// A client over a purpose's providers (rpcURLs). With more than one, a transient failure (no connection,
+// a timeout, 5xx, 429, a rate limit) moves the request to the next; any other error is the caller's (a log
+// range a provider refuses has to reach the reader, which shrinks it). `warn` hears of each failover, at
+// most once a minute per provider.
+export function createClient(
+	chain: ChainInfo,
+	purpose?: RPCPurpose,
+	warn: (...args: unknown[]) => void = console.warn,
+): PublicClient {
+	const urls = rpcURLs(chain, purpose);
 	// an oversized log range fails the same way every time, slowly: the caller shrinks it instead
-	const retry = purpose === "logs" ? { retryCount: 0, timeout: 30_000 } : { retryCount: 5, timeout: 60_000 };
-	return createPublicClient({
-		transport: http(rpcURL(chain, purpose), { batch: true, retryDelay: 500, ...retry }),
+	const logs = purpose === "logs";
+	const retry = logs ? { retryCount: 0 } : { retryCount: 5, retryDelay: 500 };
+	const options = { batch: true, timeout: logs ? 30_000 : 60_000 };
+	if (urls.length === 1) return createPublicClient({ transport: http(urls[0], { ...options, ...retry }) });
+	const warned = new Map<string, number>();
+	const transport = fallback(
+		urls.map((url) => http(url, options)),
+		{ rank: false, ...retry, shouldThrow: (err) => !isTransient(err) },
+	);
+	const client = createPublicClient({ transport });
+	client.transport.onResponse(({ status, error, transport: t }) => {
+		const url: string | undefined = t.value?.url;
+		if (status !== "error" || !url || !isTransient(error)) return;
+		const i = urls.indexOf(url);
+		const now = Date.now();
+		if (now - (warned.get(url) ?? 0) < 60_000) return;
+		warned.set(url, now);
+		const what = `${chain.name} ${purpose ?? "default"}`;
+		const reason = errorLine(error);
+		warn(
+			i < urls.length - 1
+				? `${what}: ${redactURL(url)} failed (${reason}), trying ${redactURL(urls[i + 1])}`
+				: `${what}: ${redactURL(url)}, the last provider, failed (${reason})`,
+		);
 	});
+	return client;
 }
 
 // remove secrets from urls before logging
