@@ -2,6 +2,8 @@
 
 Arbitrum One settles to L1 through **BoLD** assertions: a validator posts an assertion naming an L2 block (by hash), and after the confirm period without a successful challenge it is confirmed. The indexer commits to assertions, the gateway serves Merkle-Patricia rows as for OP Stack chains ([chunks](optimism.md#chunks)), and [`ArbitrumVerifier`](../../packages/contracts/src/arbitrum/ArbitrumVerifier.sol) checks an assertion against the rollup. Like `OPFaultVerifier`'s `minAgeSec`, it can accept assertions before confirmation (`minAgeL1Blocks`).
 
+[Robinhood Chain](robinhood.md) uses the same rollup contracts, so the same path with its own rollup address.
+
 | chain | Arbitrum One |
 |---|---|
 | chain id / coin type | 42161 / `0x8000a4b1` |

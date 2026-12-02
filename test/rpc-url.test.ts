@@ -8,6 +8,7 @@ import {
 	type ChainInfo,
 	createClient,
 	OP_MAINNET,
+	ROBINHOOD_MAINNET,
 	rpcURL,
 	rpcURLs,
 } from "@primary-name-gateway/shared";
@@ -48,6 +49,14 @@ test("public: the chain's public RPC whatever is set", () => {
 	expect(rpcURL(BASE_MAINNET.l2, "public")).toBe("https://mainnet.base.org");
 	delete process.env.DRPC_KEY;
 	expect(() => rpcURL(BASE_MAINNET.l2)).toThrow("no rpc for base");
+});
+
+test("Robinhood Chain: its public RPC serves logs, but proofs need a key", () => {
+	const rh = ROBINHOOD_MAINNET.l2;
+	expect(rpcURLs(rh, "logs")).toEqual([rh.wideLogsRPC!]);
+	expect(() => rpcURL(rh, "proof")).toThrow("no rpc for robinhood");
+	process.env.ALCHEMY_KEY = "a";
+	expect(rpcURLs(rh, "proof")).toEqual(["https://robinhood-mainnet.g.alchemy.com/v2/a"]);
 });
 
 test("every provider in order: explicit lists, then keys by purpose, then the public RPC", () => {

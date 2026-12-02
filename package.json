@@ -37,7 +37,9 @@
 		"indexer:celo": "INDEXER_CHAIN=celo INDEXER_PORT=8105 bun packages/registrar-indexer/src/index.ts",
 		"gateway:celo": "GATEWAY_PORT=8205 INDEXER_URL=http://localhost:8105 bun packages/registrar-gateway/src/main.ts",
 		"indexer:scroll": "INDEXER_CHAIN=scroll INDEXER_PORT=8107 bun packages/registrar-indexer/src/index.ts",
-		"gateway:scroll": "GATEWAY_PORT=8207 INDEXER_URL=http://localhost:8107 bun packages/registrar-gateway/src/main.ts"
+		"gateway:scroll": "GATEWAY_PORT=8207 INDEXER_URL=http://localhost:8107 bun packages/registrar-gateway/src/main.ts",
+		"indexer:robinhood": "INDEXER_CHAIN=robinhood INDEXER_PORT=8108 bun packages/registrar-indexer/src/index.ts",
+		"gateway:robinhood": "GATEWAY_PORT=8208 INDEXER_URL=http://localhost:8108 bun packages/registrar-gateway/src/main.ts"
 	},
 	"devDependencies": {
 		"@adraffy/blocksmith": "^0.1.60",
