@@ -13,7 +13,15 @@ import {
 	MACHINE_FINISHED,
 } from "@primary-name-gateway/shared";
 import { type BlockTag, getAbiItem, type Hex, type PublicClient } from "viem";
-import { type CommitSource, errorMessage, NotFinalizedError, type RegistrarIndexer, SyncError } from "./indexer.js";
+import {
+	Attempts,
+	type CommitSource,
+	errorMessage,
+	NotFinalizedError,
+	type RegistrarIndexer,
+	SyncError,
+	TRANSIENT_RETRY_SEC,
+} from "./indexer.js";
 import type { InboxL2Reader } from "./l2.js";
 
 export type ArbitrumSourceConfig = {
@@ -26,6 +34,7 @@ export type ArbitrumSourceConfig = {
 	// (default 0: confirmed assertions only)
 	minAgeL1Blocks?: number;
 	maxAttempts: number;
+	transientRetrySec?: number; // default TRANSIENT_RETRY_SEC
 	logStep?: number; // L1 eth_getLogs range (default 10,000: Infura's limit)
 	l1BlockTag?: BlockTag; // L1 state to trust (default "finalized": assertions and statuses can't reorg)
 };
@@ -44,10 +53,12 @@ type Node = { secondChildBlock: bigint; status: number };
 // Assertions are read from finalized L1 only, and their L2 blocks must be at or below the L2's
 // finalized head (addCommit), so nothing stored can reorg.
 export class ArbitrumCommitSource implements CommitSource {
-	private readonly attempts = new Map<number, number>();
+	private readonly attempts: Attempts;
 	private confirmPeriod: number | undefined;
 
-	constructor(readonly config: ArbitrumSourceConfig) {}
+	constructor(readonly config: ArbitrumSourceConfig) {
+		this.attempts = new Attempts(config.maxAttempts, config.transientRetrySec ?? TRANSIENT_RETRY_SEC);
+	}
 
 	status() {
 		return { minAgeL1Blocks: this.config.minAgeL1Blocks ?? 0 };
@@ -139,7 +150,7 @@ export class ArbitrumCommitSource implements CommitSource {
 			}>;
 		},
 	): Promise<"done" | "retry"> {
-		const { l1, l2, maxAttempts } = this.config;
+		const { l1, l2 } = this.config;
 		const { assertionHash, parentAssertionHash, assertion, afterInboxBatchAcc } = log.args;
 		if (!assertionHash || !parentAssertionHash || !assertion || !afterInboxBatchAcc) return "done";
 		const afterState = assertion.afterState;
@@ -180,13 +191,12 @@ export class ArbitrumCommitSource implements CommitSource {
 				indexer.log.warn(`assertion ${id}: waiting: ${err.message}`);
 				return "retry";
 			}
-			const n = (this.attempts.get(id) ?? 0) + 1;
-			this.attempts.set(id, n);
-			if (n < maxAttempts) {
-				indexer.log.warn(`assertion ${id}: attempt ${n} failed:`, errorMessage(err));
+			const f = this.attempts.fail(id, err);
+			if (!f.skip) {
+				indexer.log.warn(`assertion ${id}: ${this.attempts.describe(f)}:`, errorMessage(err));
 				return "retry";
 			}
-			indexer.log.error(`assertion ${id}: skipped after ${n} attempts:`, errorMessage(err));
+			indexer.log.error(`assertion ${id}: skipped after ${f.counted} attempts:`, errorMessage(err));
 			indexer.db.putSkipped(id, `${assertionHash}: ${errorMessage(err)}`);
 			return "done";
 		}

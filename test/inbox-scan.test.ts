@@ -12,7 +12,7 @@ import {
 	SyncError,
 } from "@primary-name-gateway/registrar-indexer";
 import { BASE_MAINNET_INBOX, type Commit, toLog } from "@primary-name-gateway/shared";
-import type { PublicClient } from "viem";
+import { HttpRequestError, type PublicClient } from "viem";
 
 type Batch = { id: number } | "known";
 
@@ -118,6 +118,21 @@ test("an event sync failure or a broken batch stops the scan for this tick", asy
 	await s.tick([{ id: 2 }, { id: 1 }], () => new Error("bad blob"));
 	expect(s.tried).toEqual([2]);
 	expect(s.db.getCommits(undefined, 10)).toEqual([]);
+});
+
+test("an RPC outage doesn't use up a batch's attempts; a broken batch is skipped after maxAttempts", async () => {
+	const s = setup();
+	const outage = () => new HttpRequestError({ url: "https://rpc.example", status: 503 });
+	for (let i = 0; i < 10; i++) await s.tick([{ id: 1 }], outage);
+	expect(s.db.isSkipped(1)).toBeFalse();
+	expect(s.logs.filter((l) => l.includes("batch 1: transient failure, retrying"))).toHaveLength(10);
+	await s.tick([{ id: 1 }], () => undefined);
+	expect(s.db.getCommit(1)?.status).toBe("valid");
+
+	const broken = { id: 2, tx: { hash: "0x02" } } as Batch; // a skip records its transaction
+	for (let i = 0; i < 3; i++) await s.tick([broken], () => new Error("bad blob"));
+	expect(s.db.isSkipped(2)).toBeTrue();
+	expect(s.logs).toContain("batch 2: skipped after 3 attempts: bad blob");
 });
 
 test("a batcher rotation invalidates the old batcher's commits, and the scan looks for the new one", async () => {

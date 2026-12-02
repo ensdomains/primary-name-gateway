@@ -253,6 +253,52 @@ export function commitName(kind: CommitKind): string {
 	return { op: "game", inbox: "batch", arbitrum: "assertion", linea: "finalization" }[kind];
 }
 
+// A failure that says nothing about the commit being indexed: the network, a provider's timeout or
+// 5xx, a rate limit. An RPC outage shouldn't use up a commit's attempts.
+export class TransientError extends Error {}
+
+export function isTransient(err: unknown): boolean {
+	type E = { name?: string; status?: number; code?: string; message?: string; cause?: unknown };
+	for (let e = err as E | undefined; e; e = e.cause as E | undefined) {
+		if (e instanceof TransientError || e instanceof TypeError) return true; // TypeError: fetch failed
+		if (e.name === "TimeoutError") return true;
+		if (e.status !== undefined && (e.status === 408 || e.status === 429 || e.status >= 500)) return true;
+		if (/^(ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR)/.test(e.code ?? "")) return true;
+		if (/too many requests|rate limit|timed? ?out|socket hang up|network error/i.test(e.message ?? "")) return true;
+	}
+	return false;
+}
+
+// The failures of each commit (game, batch, assertion, finalization) a source is trying to index. A
+// commit is skipped for good after maxAttempts failures that count. A transient failure doesn't count
+// while the commit has been failing for less than transientRetrySec: past that it does, so an error
+// mistaken for transient can't hold a source back forever.
+export class Attempts {
+	private readonly failing = new Map<number, { counted: number; since: number }>();
+
+	constructor(
+		readonly maxAttempts: number,
+		readonly transientRetrySec: number,
+	) {}
+
+	fail(id: number, err: unknown, now = Date.now()): { skip: boolean; counted: number; transient: boolean } {
+		const f = this.failing.get(id) ?? { counted: 0, since: now };
+		const transient = isTransient(err) && now - f.since < this.transientRetrySec * 1000;
+		if (!transient) f.counted++;
+		this.failing.set(id, f);
+		return { skip: f.counted >= this.maxAttempts, counted: f.counted, transient };
+	}
+
+	// how a failure is reported while retrying
+	describe(f: { counted: number; transient: boolean }): string {
+		return f.transient ? "transient failure, retrying" : `attempt ${f.counted} of ${this.maxAttempts} failed`;
+	}
+}
+
+// Default for each source's transientRetrySec: longer than a provider outage, shorter than Linea's
+// proof retention (about a day).
+export const TRANSIENT_RETRY_SEC = 6 * 3600;
+
 export function errorMessage(err: unknown): string {
 	return err instanceof Error ? err.message.split("\n")[0] : String(err);
 }
