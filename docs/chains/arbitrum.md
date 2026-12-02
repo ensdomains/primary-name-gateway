@@ -1,6 +1,6 @@
 # Arbitrum
 
-Arbitrum One settles to L1 through **BoLD** assertions: a validator posts an assertion naming an L2 block (by hash), and after the confirm period without a successful challenge it is confirmed. The indexer commits to assertions, the gateway serves Merkle-Patricia rows as for OP Stack chains ([chunks](optimism.md#chunks)), and [`ArbitrumVerifier`](../packages/contracts/src/arbitrum/ArbitrumVerifier.sol) checks an assertion against the rollup. Like `OPFaultVerifier`'s `minAgeSec`, it can accept assertions before confirmation (`minAgeL1Blocks`).
+Arbitrum One settles to L1 through **BoLD** assertions: a validator posts an assertion naming an L2 block (by hash), and after the confirm period without a successful challenge it is confirmed. The indexer commits to assertions, the gateway serves Merkle-Patricia rows as for OP Stack chains ([chunks](optimism.md#chunks)), and [`ArbitrumVerifier`](../../packages/contracts/src/arbitrum/ArbitrumVerifier.sol) checks an assertion against the rollup. Like `OPFaultVerifier`'s `minAgeSec`, it can accept assertions before confirmation (`minAgeL1Blocks`).
 
 | chain | Arbitrum One |
 |---|---|
@@ -21,7 +21,7 @@ Each assertion is a node in a tree rooted at the genesis assertion ([BoLD](https
 - `getAssertion(hash)` returns `{firstChildBlock, secondChildBlock, createdAtBlock, isFirstChild, status, configHash}`. `status` is `Pending` (1) or `Confirmed` (2). A nonzero `secondChildBlock` means a rival child exists: a challenge.
 - `latestConfirmed()` is the newest confirmed assertion.
 
-Measured on mainnet (2026-11-23): an assertion about every 300 L1 blocks (an hour), the newest confirmed one created 46,114 L1 blocks (6.4 days) ago, and every check below holds on real data (`packages/contracts/test/fixtures/arbitrum.json`, from [arbitrum-fixture.ts](../scripts/arbitrum-fixture.ts)):
+Measured on mainnet (2026-11-23): an assertion about every 300 L1 blocks (an hour), the newest confirmed one created 46,114 L1 blocks (6.4 days) ago, and every check below holds on real data (`packages/contracts/test/fixtures/arbitrum.json`, from [arbitrum-fixture.ts](../../scripts/arbitrum-fixture.ts)):
 
 - the assertion hash recomputes from the event;
 - our header encoder (`encodeBlockHeader`) reproduces the L2 block hash: Arbitrum's extra RPC fields (`l1BlockNumber`, `sendCount`, `sendRoot`) aren't part of the header;
@@ -29,7 +29,7 @@ Measured on mainnet (2026-11-23): an assertion about every 300 L1 blocks (an hou
 
 ## The proof: an assertion chain
 
-A confirmed assertion's hash can be checked directly, but the after state it commits to can't be read back from the rollup: the hash has to be recomputed from the parent. So the commit proof (`ArbitrumCommitProof`, `encodeArbitrumCommitProof` in [arbitrum.ts](../packages/shared/src/arbitrum.ts)) is a chain:
+A confirmed assertion's hash can be checked directly, but the after state it commits to can't be read back from the rollup: the hash has to be recomputed from the parent. So the commit proof (`ArbitrumCommitProof`, `encodeArbitrumCommitProof` in [arbitrum.ts](../../packages/shared/src/arbitrum.ts)) is a chain:
 
 ```
 anchor                      a confirmed assertion
@@ -45,11 +45,11 @@ The verifier walks it: each step recomputes the child's hash and reads its node.
 - **Freshness and age:** `latest` is the newest acceptable assertion's L1 block: `latestConfirmed()`'s `createdAtBlock`, or `block.number - minAgeL1Blocks`. The commit's assertion must have `createdAtBlock <= latest` (old enough) and `createdAtBlock + maxAgeL1Blocks >= latest` (fresh enough).
 - Then: `keccak256(l2Header) == afterState.globalState.bytes32Vals[0]`, the state root is header field 3, and the account and storage proofs are Merkle-Patricia (`EthTrie`), as for OP Stack chains.
 
-[`ArbitrumVerifier.t.sol`](../packages/contracts/test/ArbitrumVerifier.t.sol) runs the real fixture against a mock rollup holding the real assertions' nodes: a confirmed assertion resolves `lillithh.eth` and an unset address through `L2ReverseResolver`; its pending child is refused without `minAgeL1Blocks`, accepted at exactly `minAgeL1Blocks` old and refused one block younger; a rival child, a wrong inbox accumulator, a tampered after state, the wrong header, a stale assertion, an unconfirmed anchor and an empty chain are each refused.
+[`ArbitrumVerifier.t.sol`](../../packages/contracts/test/ArbitrumVerifier.t.sol) runs the real fixture against a mock rollup holding the real assertions' nodes: a confirmed assertion resolves `lillithh.eth` and an unset address through `L2ReverseResolver`; its pending child is refused without `minAgeL1Blocks`, accepted at exactly `minAgeL1Blocks` old and refused one block younger; a rival child, a wrong inbox accumulator, a tampered after state, the wrong header, a stale assertion, an unconfirmed anchor and an empty chain are each refused.
 
 ## The indexer
 
-[arbitrum.ts](../packages/registrar-indexer/src/arbitrum.ts) (`INDEXER_CHAIN=arbitrum`):
+[arbitrum.ts](../../packages/registrar-indexer/src/arbitrum.ts) (`INDEXER_CHAIN=arbitrum`):
 
 - **Discovery:** `AssertionCreated` events on finalized L1, from a cursor (`arbitrumNextL1Block`), 10,000 L1 blocks per `eth_getLogs` (Infura's limit). On first start, and after downtime, it starts `INDEXER_LOOKBACK_L1_BLOCKS` back (default: the confirm period and a day, so there are confirmed assertions). Each finished assertion becomes a commit: its L2 block (the header by hash), the registrar's account proof there (archive: Alchemy), and the one-link proof. Assertions are taken in order; one that fails is retried next tick, and skipped after `INDEXER_MAX_ATTEMPTS` (5) failures that count (transient ones don't: `INDEXER_TRANSIENT_RETRY_SEC`). An assertion whose machine didn't finish is skipped.
 - **Status**, each tick, from `getAssertion` on finalized L1 (batches of 25), only for assertions whose status can change. Without `INDEXER_MIN_AGE_L1_BLOCKS`: the pending ones a confirm period old. With it: the pending ones that old and every valid one, plus every stored assertion and its parent, to build chains:
@@ -61,7 +61,7 @@ The verifier walks it: each step recomputes the child's hash and reads its node.
 
 ## Offline end-to-end
 
-[offline-arbitrum.test.ts](../test/offline-arbitrum.test.ts) runs the real indexer, gateway, `ArbitrumVerifier` and resolver on anvil, with `MockBoLDRollup` creating assertions with BoLD's event and hashes (and confirming and challenging them on demand) and an in-memory L2 with real headers ([fake-arbitrum.ts](../test/fake-arbitrum.ts)):
+[offline-arbitrum.test.ts](../../test/offline-arbitrum.test.ts) runs the real indexer, gateway, `ArbitrumVerifier` and resolver on anvil, with `MockBoLDRollup` creating assertions with BoLD's event and hashes (and confirming and challenging them on demand) and an in-memory L2 with real headers ([fake-arbitrum.ts](../../test/fake-arbitrum.ts)):
 
 - a confirmed assertion is served, and both a confirmed-only and an early verifier accept it;
 - pending assertions `minAgeL1Blocks` old are served through a two-link chain, which a confirmed-only verifier refuses (`NotConfirmed`);

@@ -1,16 +1,16 @@
 # Base
 
-Base is an OP Stack chain, so it uses the OP path ([optimism.md](optimism.md)) end to end: `OPCommitSource`, Merkle-Patricia rows served as [chunks](optimism.md#chunks), and the same `OPFaultVerifier` contract deployed for Base. This page covers what differs. The batch inbox ([op-batch-inbox.md](op-batch-inbox.md)) also runs on Base (`base-inbox`).
+Base is an OP Stack chain, so it uses the OP path ([optimism.md](optimism.md)) end to end: `OPCommitSource`, Merkle-Patricia rows served as [chunks](optimism.md#chunks), and the same `OPFaultVerifier` contract deployed for Base. This page covers what differs. The batch inbox ([op-batch-inbox.md](../op-batch-inbox.md)) also runs on Base (`base-inbox`).
 
 | chain | Base |
 |---|---|
 | chain id / coin type | 8453 / `0x80002105` |
-| registrar | `0x0000000000D8e504002cC26E3Ec46D81971C1664`, **Ownable** layout: names at slot 0, owner at slot 1 (see [registrar.md](registrar.md)) |
+| registrar | `0x0000000000D8e504002cC26E3Ec46D81971C1664`, **Ownable** layout: names at slot 0, owner at slot 1 (see [registrar.md](../registrar.md)) |
 | L1 contracts | `AnchorStateRegistry` `0x909f6cf47ed12f010A796527f562bFc26C7F4E72` (v3.7.0), `DisputeGameFactory` `0x43edB88C4B80fDD2AdFF2412A7BebF9dF42cB40e`, `OptimismPortal` `0x49048044D57e1C92A77f79988d21Fa8fAF74E97e` |
 | commit | an **output root** game of type **621** |
 | commit id | game index |
 | valid when | `isGameClaimValid(game)`, about 5 days after creation |
-| verifier | [`OPFaultVerifier`](../packages/contracts/src/op/OPFaultVerifier.sol)`(AnchorStateRegistry, 8453, maxL2SequenceLag, minAgeSec)` |
+| verifier | [`OPFaultVerifier`](../../packages/contracts/src/op/OPFaultVerifier.sol)`(AnchorStateRegistry, 8453, maxL2SequenceLag, minAgeSec)` |
 
 ## Game type 621: `AggregateVerifier`
 
@@ -33,11 +33,11 @@ Games are created about every 20 minutes (6,000 blocks).
 
 ## Block time
 
-Base's [Denim](https://docs.base.org/upgrades/denim/200ms-blocks) upgrade cut the block time from 2 s to 200 ms at L2 block **53,556,127** (2026-11-05 18:00:01 UTC, the first header with `timestampMs`). Header timestamps stay in whole seconds, so five blocks share each one, and the millisecond part follows from the block number. `l2Blocks` in [chains.ts](../packages/shared/src/chains.ts) records both segments; `blocksAtTimestamp` gives the blocks of a timestamp. Checked against Base's headers at 21 blocks from genesis to the head.
+Base's [Denim](https://docs.base.org/upgrades/denim/200ms-blocks) upgrade cut the block time from 2 s to 200 ms at L2 block **53,556,127** (2026-11-05 18:00:01 UTC, the first header with `timestampMs`). Header timestamps stay in whole seconds, so five blocks share each one, and the millisecond part follows from the block number. `l2Blocks` in [chains.ts](../../packages/shared/src/chains.ts) records both segments; `blocksAtTimestamp` gives the blocks of a timestamp. Checked against Base's headers at 21 blocks from genesis to the head.
 
 What depends on it:
 
-- **Batch inbox:** a span batch names its first block by timestamp, which now matches up to five blocks. `parent_check` picks one (`spanBatchParent` in [inbox.ts](../packages/registrar-indexer/src/inbox.ts)). Base posts singular batches, which name the parent by hash.
+- **Batch inbox:** a span batch names its first block by timestamp, which now matches up to five blocks. `parent_check` picks one (`spanBatchParent` in [inbox.ts](../../packages/registrar-indexer/src/inbox.ts)). Base posts singular batches, which name the parent by hash.
 - **Super root games** name a timestamp; `blockAtTimestamp` refuses one that matches several blocks. Base's games are output root games, which name a block.
 - **`maxL2SequenceLag`** counts blocks (above).
 
@@ -58,7 +58,7 @@ Base is big enough that two storage keys share a 9-nibble prefix, so some leaves
 - The trie (about 5M rows, 730 MB) lives in the indexer's database. On first start the indexer builds it from the change log: replaying 3.77M events took 3.5 minutes with a 783 MB peak RSS on an M-series Mac (2026-11-22, defaults). The in-memory trie it replaced needed about 2.5 GB. Larger `INDEXER_FLUSH_CHANGES` builds faster but uses more memory (100,000: 2.7 minutes, 2 GB; 10,000: 6.4 minutes, 340 MB).
 - Base's L2 finalized head trails its tip by about 20 minutes (18 measured, 2026-11-23). Games for blocks above it are deferred until it catches up ([optimism.md#reorgs](optimism.md#reorgs)).
 - `mainnet.base.org` rate limits `eth_getLogs`, so it is never used as a fallback (only for `"public"`): set a paid `DRPC_KEY` or an `INFURA_KEY` for logs (drpc's free plan allows only 100-block ranges).
-- The registrar's history has very dense stretches (the migration's `batchSetName`: over 12,000 events in ~120 blocks), past what providers return per request (drpc: 20,000 results). The reader sizes each range for about 5,000 logs from the previous range's density (at most doubling), cuts it by 8 when a provider refuses it, down to a single block if needed, and starts each run at 5,000 blocks ([rpc.md](rpc.md)). On drpc a refused range takes 5–30 s, so avoiding refusals matters more than range size: a catch-up through Base's dense stretch ran at about 10,000 blocks/s.
+- The registrar's history has very dense stretches (the migration's `batchSetName`: over 12,000 events in ~120 blocks), past what providers return per request (drpc: 20,000 results). The reader sizes each range for about 5,000 logs from the previous range's density (at most doubling), cuts it by 8 when a provider refuses it, down to a single block if needed, and starts each run at 5,000 blocks ([rpc.md](../rpc.md)). On drpc a refused range takes 5–30 s, so avoiding refusals matters more than range size: a catch-up through Base's dense stretch ran at about 10,000 blocks/s.
 
 ```sh
 bun run indexer:base   # :8102

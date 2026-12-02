@@ -4,8 +4,9 @@ Research done **2026-11-27** against Aztec's mainnet ("Alpha", release v6 "Tierr
 
 **Why it isn't built:** Aztec addresses are 32-byte field elements, not 20-byte EVM addresses. ENSIP-19's EVM coin types (`0x80000000 | chainId`) and `L2ReverseResolver` (`primarySlot(address, namesSlot)`) assume EVM addresses. Aztec would need a non-EVM coin type and a 32-byte reverse label, which is an ENS-side decision. There's also no registrar on Aztec yet.
 
-| | |
+| chain | Aztec |
 |---|---|
+| chain id / coin type | none of its own: its blocks carry L1's chain id (1) and the rollup version (2070860440); no ENS coin type (32-byte addresses) |
 | L1 `Rollup` | `0xE37A2663Cc9c119BA41572C40fAb0bbb23a5402f` (`Registry` `0x35b22e09Ee0390539439E24f06Da43D83f90e298`, rollup version 2070860440) |
 | commitment | `archiveAt(checkpoint)`: the archive tree root after a checkpoint, kept for every checkpoint; trusted up to `getProvenCheckpointNumber()` |
 | trust | validity proofs (epoch proofs checked by the `HonkVerifier`); 21 prover ids in the 3,000 L1 blocks checked |

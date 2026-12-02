@@ -10,7 +10,7 @@ Celo has been an OP Stack chain since L2 block 31,056,500 (2025-03-26; before it
 | commit | an **output root** game of type **42** (OP Succinct Lite), one every 1,800 L2 blocks (30 minutes) |
 | commit id | game index |
 | valid when | `isGameClaimValid(game)`, about 7 days after creation; or with `minAgeSec`, unchallenged and that old ([below](#early-acceptance)) |
-| verifier | [`OPFaultVerifier`](../packages/contracts/src/op/OPFaultVerifier.sol)`(AnchorStateRegistry, 42220, maxL2SequenceLag, minAgeSec)` |
+| verifier | [`OPFaultVerifier`](../../packages/contracts/src/op/OPFaultVerifier.sol)`(AnchorStateRegistry, 42220, maxL2SequenceLag, minAgeSec)` |
 | `verifyName` gas | ~0.65M |
 
 There's no batch inbox variant: Celo's batcher posts EigenDA certificates (alt-DA), not blobs.

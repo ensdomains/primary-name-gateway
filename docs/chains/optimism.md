@@ -3,20 +3,20 @@
 | chain | Optimism |
 |---|---|
 | chain id / coin type | 10 / `0x8000000a` |
-| registrar | `0x0000000000D8e504002cC26E3Ec46D81971C1664` (plain layout, see [registrar.md](registrar.md)) |
+| registrar | `0x0000000000D8e504002cC26E3Ec46D81971C1664` (plain layout, see [registrar.md](../registrar.md)) |
 | L1 contract | `AnchorStateRegistry` `0x23B2C62946350F4246f9f9D027e071f0264FD113` (v4) |
 | commit | a dispute game of the respected type (currently **super root** games, type 9) |
 | commit id | game index in the `DisputeGameFactory` |
 | valid when | `AnchorStateRegistry.isGameClaimValid(game)`, about 7 days after creation |
 | state trie | Merkle-Patricia (keccak), `eth_getProof` |
-| verifier | [`OPFaultVerifier`](../packages/contracts/src/op/OPFaultVerifier.sol)`(AnchorStateRegistry, l2ChainId, maxL2SequenceLag, minAgeSec)`, one per OP Stack chain |
+| verifier | [`OPFaultVerifier`](../../packages/contracts/src/op/OPFaultVerifier.sol)`(AnchorStateRegistry, l2ChainId, maxL2SequenceLag, minAgeSec)`, one per OP Stack chain |
 | `verifyName` gas | ~0.2M |
 
-A faster alternative that trusts the batcher instead of waiting for games: [op-batch-inbox.md](op-batch-inbox.md).
+A faster alternative that trusts the batcher instead of waiting for games: [op-batch-inbox.md](../op-batch-inbox.md).
 
 ## Commits
 
-The indexer's `OPCommitSource` ([op.ts](../packages/registrar-indexer/src/op.ts)) scans `DisputeGameFactory.gameAtIndex` for games of the respected type. For each game it:
+The indexer's `OPCommitSource` ([op.ts](../../packages/registrar-indexer/src/op.ts)) scans `DisputeGameFactory.gameAtIndex` for games of the respected type. For each game it:
 
 1. Decodes the claim. For super root games, `extraData` is the super root preimage (`keccak(extraData) == rootClaim`): `SuperRootV1 = version(1) . timestamp(8) . [chainId(32) . outputRoot(32)]*`. The L2 block is the one at that timestamp. Output root games carry the L2 block number in `extraData`.
 2. Fetches the **block witness** while the L2 still has that state: state root, block hash, the `L2ToL1MessagePasser` storage root, and the registrar's account proof (`eth_getProof`).
@@ -70,7 +70,7 @@ A node row is `(absolute nibble path, RLP node)`, merkle-builder's row format ([
 
 ### Chunks
 
-The indexer keeps one row per node. What it serves, and what the gateway stores, are **chunks**: far fewer, larger rows ([trie.ts](../packages/shared/src/trie.ts), [chunks.ts](../packages/registrar-indexer/src/chunks.ts)). Base's trie is 5M nodes, and in a [Durable Object](durable-objects.md) storage is billed per row written and read, and inserting rows is most of the CPU of a first sync.
+The indexer keeps one row per node. What it serves, and what the gateway stores, are **chunks**: far fewer, larger rows ([trie.ts](../../packages/shared/src/trie.ts), [chunks.ts](../../packages/registrar-indexer/src/chunks.ts)). Base's trie is 5M nodes, and in a [Durable Object](../durable-objects.md) storage is billed per row written and read, and inserting rows is most of the CPU of a first sync.
 
 - **Trunk:** a node less than 4 nibbles deep is its own row, keyed by its path (`""`, `"3"`, `"3a"`, `"3a7"`): 4,369 rows at most.
 - **Limb:** every deeper node is in the row of its 4-nibble prefix. The node at `3a7f0c` is in limb `3a7f`, as the entry with suffix `0c`. A limb lists its nodes in path order, each as `u8 suffix length (nibbles) . suffix (packed, high nibble first, odd lengths padded with 0) . u16 node length . node`. An empty limb is a removed row.
@@ -90,12 +90,12 @@ Why depth 4: measured on Base, depth 3 makes 100 KB rows and 11 MB patches, and 
 
 ### In the indexer
 
-The indexer keeps the trie in its SQLite database as versioned rows ([sql-row-log.ts](../packages/registrar-indexer/src/sql-row-log.ts)), with the change seq as the version:
+The indexer keeps the trie in its SQLite database as versioned rows ([sql-row-log.ts](../../packages/registrar-indexer/src/sql-row-log.ts)), with the change seq as the version:
 
 - Events are applied to an `EthRowStorage`, which reads only the nodes along the touched paths. The changed rows are written every `INDEXER_FLUSH_CHANGES` changes (default 50,000) and at each commit. Rows sit at hashed paths, so each write touches pages all over the table; larger batches share pages and cost memory.
 - `trie_head` holds the newest node of every path. `trie_history` holds older nodes for as long as a retained commit (pending, or one of the newest valid) still reads them.
 - A snapshot is the chunks at a commit's version. A patch is the chunks holding the nodes written between two versions.
-- An L2's sources share the database (`base` / `base-inbox`, `optimism` / `optimism-inbox`; [rpc.md](rpc.md), `INDEXER_DB`). Each keeps its own commits and resume point; only the active source's commits are read. Coming back after the other source ran, the newest valid commits' tries are rebuilt from the newest trie, and games older than the lookback are skipped.
+- An L2's sources share the database (`base` / `base-inbox`, `optimism` / `optimism-inbox`; [rpc.md](../rpc.md), `INDEXER_DB`). Each keeps its own commits and resume point; only the active source's commits are read. Coming back after the other source ran, the newest valid commits' tries are rebuilt from the newest trie, and games older than the lookback are skipped.
 - Each tick first catches up on events to `INDEXER_CATCHUP_BLOCKS` (10,000) below the L2's finalized head, so a new indexer starts replaying at once instead of at its first commit. A long sync logs where it is every 10 seconds (block, percent, changes, rate, time left, and how long a slow `eth_getLogs` has been waiting), and `/status` has `syncingTo` while it runs. Stopping it (Ctrl-C) is safe at any point: every write is a transaction.
 - Memory doesn't grow with the registrar, and a restart resumes from the stored trie instead of replaying every event. On first start with an existing change log, the indexer builds the rows from it.
 - A game for an older L2 block than the indexer has synced (out of order) is rebuilt from the newest trie. Every key written since is set back to its value then, from the change log; that gives the storage hash to check. The rows that differ are written into history at the game's version.

@@ -6,7 +6,7 @@ import {EthTrie} from "../lib/EthTrie.sol";
 import {RLPReader} from "../lib/optimism/RLPReader.sol";
 
 // Subset of Arbitrum's BoLD rollup (nitro-contracts v3: Assertion.sol, AssertionState.sol,
-// GlobalState.sol, Machine.sol, IRollupCore.sol). See docs/arbitrum.md.
+// GlobalState.sol, Machine.sol, IRollupCore.sol). See docs/chains/arbitrum.md.
 
 enum AssertionStatus {
     NoAssertion,

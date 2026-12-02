@@ -44,7 +44,7 @@ const ASSERTION_CREATED = getAbiItem({ abi: BOLD_ROLLUP_ABI, name: "AssertionCre
 
 type Node = { secondChildBlock: bigint; status: number };
 
-// Commits from Arbitrum's BoLD rollup (ArbitrumVerifier, docs/arbitrum.md): every finished assertion
+// Commits from Arbitrum's BoLD rollup (ArbitrumVerifier, docs/chains/arbitrum.md): every finished assertion
 // names an L2 block (its after state's block hash). It is valid once confirmed (about 6.4 days), or
 // with minAgeL1Blocks, once it is that old and nothing on its way from the last confirmed assertion has
 // a rival. A confirmed assertion's proof is one link from its parent; an early one's starts at the
