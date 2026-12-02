@@ -36,9 +36,9 @@ Deployed (checked 2026-11-22 with `eth_getStorageAt` and `owner()`):
 | Linea | 59144 | `0x8000e708` | plain |
 | Arbitrum One | 42161 | `0x8000a4b1` | plain |
 | Scroll | 534352 | `0x80082750` | plain |
-| Base | 8453 | `0x80002105` | Ownable: slot 1 = `owner()` = `0xf9Bb…63e9` ([base.md](base.md)) |
+| Base | 8453 | `0x80002105` | Ownable: slot 1 = `owner()` = `0xf9Bb…63e9` ([base.md](chains/base.md)) |
 
-Celo (42220) has no ENS registrar yet; its deployment points at a mock with the same event and layout ([celo.md](celo.md#registrar)).
+Celo (42220) has no ENS registrar yet; its deployment points at a mock with the same event and layout ([celo.md](chains/celo.md#registrar)).
 
 In code the layout is a parameter, not an assumption: `RegistrarLayout { namesSlot, ownerSlot? }`
 (`packages/shared/src/registrar.ts`, per deployment in `chains.ts`), `L2ReverseResolver`'s `namesSlot` constructor argument, and the indexer's `/status`

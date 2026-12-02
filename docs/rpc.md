@@ -59,7 +59,7 @@ Public RPCs:
 | Base | `https://mainnet.base.org` | only for `public`: it rate limits `eth_getLogs`, so it's never a fallback |
 | Linea | `https://rpc.linea.build` | serves `linea_getProof` |
 | Arbitrum One | `https://arb1.arbitrum.io/rpc` | `eth_getLogs` over up to 10,000,000 blocks: preferred for logs |
-| Celo | `https://forno.celo.org` | archive proofs, `eth_getLogs` up to 5,000 blocks ([celo.md](celo.md#rpc)) |
+| Celo | `https://forno.celo.org` | archive proofs, `eth_getLogs` up to 5,000 blocks ([celo.md](chains/celo.md#rpc)) |
 
 ## Problems we've hit
 
@@ -71,7 +71,7 @@ Public RPCs:
 | `Can't route your request to suitable provider` | drpc | proof too far back (> ~100k blocks) | proofs go to Alchemy first |
 | `Chain not allowed for this key` | drpc | the key's chain allowlist (Celo, 2026-11-25) | none: enable the chain for the key, or set `RPC_URL_<chainId>` |
 | `eth_getProof is limited to a 10,000 range` | Infura | no archive state | proofs go to Alchemy first |
-| `BLOCK_MISSING_IN_CHAIN - block is missing` | any (`linea_getProof`) | Shomei only keeps the last ~10–20 finalizations (about a day), and only at finalized blocks | the indexer fetches the proof when it sees the finalization, retries, then skips it ([linea.md](linea.md)) |
+| `BLOCK_MISSING_IN_CHAIN - block is missing` | any (`linea_getProof`) | Shomei only keeps the last ~10–20 finalizations (about a day), and only at finalized blocks | the indexer fetches the proof when it sees the finalization, retries, then skips it ([linea.md](chains/linea.md)) |
 | `App is inactive. Please create a new app or contact support` | Alchemy | the key's app is disabled in the dashboard | none: use another key |
 | 403 on archive calls | publicnode | public endpoint, no archive | set a key |
 | `Block at number "finalized" could not be found.` | Infura, public RPCs | a null reply for a block that exists | `retryNotFound` asks 4 times in all (0.5, 1, 1.5 s apart) before failing the tick |
@@ -105,15 +105,15 @@ Indexer (`bun run indexer:<chain>`, or `bun run indexer` with `INDEXER_CHAIN`):
 | `INDEXER_MAX_ATTEMPTS` | `5` | failures before a commit is skipped (sync failures don't count) |
 | `INDEXER_LOOKBACK_SEC` | game finality + 1 day | Optimism / Base: how far back the first start looks |
 | `INDEXER_MIN_FINAL_AGE_SEC` | game finality − 1 day | Optimism / Base: start checking validity at this age (with `INDEXER_MIN_AGE_SEC`, at that age instead) |
-| `INDEXER_MIN_AGE_SEC` | `0` | Optimism / Base: accept unchallenged games this old; must equal the verifier's `minAgeSec` ([optimism.md](optimism.md#early-acceptance-minagesec)). Changing it re-checks the valid games. |
+| `INDEXER_MIN_AGE_SEC` | `0` | Optimism / Base: accept unchallenged games this old; must equal the verifier's `minAgeSec` ([optimism.md](chains/optimism.md#early-acceptance-minagesec)). Changing it re-checks the valid games. |
 | `INDEXER_LOOKBACK_L1_BLOCKS` | `3600` | Linea: L1 blocks to scan on first start. Arbitrum: the same, default the confirm period and a day (about 53,000) |
-| `INDEXER_MIN_AGE_L1_BLOCKS` | `0` | Arbitrum: accept unchallenged assertions this many L1 blocks old; must equal the verifier's `minAgeL1Blocks` ([arbitrum.md](arbitrum.md)). Changing it re-checks the valid assertions. |
+| `INDEXER_MIN_AGE_L1_BLOCKS` | `0` | Arbitrum: accept unchallenged assertions this many L1 blocks old; must equal the verifier's `minAgeL1Blocks` ([arbitrum.md](chains/arbitrum.md)). Changing it re-checks the valid assertions. |
 | `INDEXER_INBOX_INTERVAL_SEC` | `600` | inbox: at most one commit per this much L1 time |
 | `INDEXER_INBOX_SCAN_BLOCKS` | `64` | inbox: L1 blocks to look back for a channel start whose parent is final |
 | `INDEXER_INBOX_FIRST_SCAN_BLOCKS` | `300` | inbox: the same with no commits yet (about an hour) |
 | `INDEXER_INBOX_MAX_L1_BLOCK_LAG` | `7200` | inbox: commits older than this many L1 blocks become invalid (below the verifier's `maxL1BlockLag`) |
 | `KZG_TRUSTED_SETUP` | `data/kzg/trusted_setup.txt` | inbox: downloaded there if missing |
-| `INDEXER_FLUSH_CHANGES` | `50000` | All but Linea: changes applied in memory before the trie rows are written ([optimism.md](optimism.md#trie-rows)) |
+| `INDEXER_FLUSH_CHANGES` | `50000` | All but Linea: changes applied in memory before the trie rows are written ([optimism.md](chains/optimism.md#trie-rows)) |
 | `INDEXER_CACHE_MB` | `64` | SQLite page cache |
 | `NO_COLOR` / `FORCE_COLOR` | | log colors (indexer, gateway and `bun run prove`): on a terminal by default |
 

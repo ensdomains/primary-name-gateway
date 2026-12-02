@@ -144,7 +144,7 @@ export type InboxDeployment = DeploymentBase & {
 	l2Blocks: BlockSchedule; // starts at the rollup genesis: span batches' timestamps are relative to it
 };
 
-// Arbitrum (BoLD): assertions on L1 name L2 blocks (ArbitrumVerifier, docs/arbitrum.md)
+// Arbitrum (BoLD): assertions on L1 name L2 blocks (ArbitrumVerifier, docs/chains/arbitrum.md)
 export type ArbitrumDeployment = DeploymentBase & {
 	kind: "arbitrum";
 	Rollup: Address; // RollupProxy: latestConfirmed(), getAssertion(), AssertionCreated
