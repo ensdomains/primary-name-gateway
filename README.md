@@ -8,7 +8,7 @@ Each L2 has a reverse registrar holding its [ENSIP-19](https://docs.ens.domains/
 
 ## Chains
 
-### Supported Rollups
+### Supported Rollups with Registrars
 
 Proven from what the rollup itself commits to L1. **Delay** is how far behind the L2's tip the newest provable state is. Rollups with fault proofs can accept a commitment before it's final, once it has gone unchallenged for a while (`minAgeSec` / `minAgeL1Blocks`, set on the verifier and the indexer alike), which trusts an honest challenger to act within that time.
 
@@ -22,7 +22,7 @@ Proven from what the rollup itself commits to L1. **Delay** is how far behind th
 
 The early delays add up the time between commitments (every), the age of the L2 block a commitment names when it's posted (measured 2026-11-23: Optimism ~20 min, Base ~35 min, Arbitrum ~1 h), and L1 finality (~13 min: the indexer only accepts commits seen on finalized L1). Researched but not built: [Aztec](docs/chains/aztec.md) (32-byte addresses don't fit ENSIP-19's EVM coin types). An early Arbitrum proof is a chain of assertions from the last confirmed one (about 6.4 days back), so it costs more the smaller `minAgeL1Blocks` is: 2.1M gas at 1,800 blocks, against ~600k confirmed-only.
 
-### Upcoming Rollups
+### Supported Rollups without Registrars
 
 | chain | kind | every | trust | delay |
 |---|---|---|---|---|
