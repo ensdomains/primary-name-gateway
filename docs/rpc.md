@@ -14,14 +14,14 @@ The limits below are what we observed with our own keys on 2026-11-22 (drpc paid
 
 The batch inbox indexer also reads blobs from L1's beacon API ([op-batch-inbox.md](op-batch-inbox.md)): `BEACON_URL_<id>` if set, otherwise the L1's public beacon (`beaconURL()` in [chains.ts](../packages/shared/src/chains.ts)).
 
-`createClient(chain, purpose)` ([chains.ts](../packages/shared/src/chains.ts)) picks the URL. Clients for `logs` don't retry and time out after 30s, because an oversized range fails the same way every time, slowly, and the caller should shrink it instead. A rate limit is different: HTTP 429, "Too Many Requests", or a throttled reply viem can't read (`isRateLimited` in [l2.ts](../packages/registrar-indexer/src/l2.ts)) retries the same range after 2, 4, 8, 16 and 32 s, then fails the tick. The others retry 5 times with a 60s timeout.
+`createClient(chain, purpose)` ([chains.ts](../packages/shared/src/chains.ts)) builds a client over the purpose's providers ([below](#choosing-providers)). Clients for `logs` don't retry and time out after 30s, because an oversized range fails the same way every time, slowly, and the caller should shrink it instead. A rate limit is different: HTTP 429, "Too Many Requests", or a throttled reply viem can't read (`isRateLimited` in [l2.ts](../packages/registrar-indexer/src/l2.ts)) retries the same range after 2, 4, 8, 16 and 32 s, then fails the tick. The others retry 5 times with a 60s timeout.
 
-## Choosing a URL
+## Choosing providers
 
-For a chain with id `<id>` and a purpose, the first one that's set wins:
+For a chain with id `<id>` and a purpose, `rpcURLs(chain, purpose)` lists every provider that's set, in this order (`rpcURL` is the first):
 
-1. `PROOF_RPC_URL_<id>`: `proof` calls only
-2. `RPC_URL_<id>`: every purpose
+1. `PROOF_RPC_URL_<id>`: `proof` calls only; a comma-separated list
+2. `RPC_URL_<id>`: every purpose; a comma-separated list
 3. for `logs`, the chain's wide public endpoint if it has one (Arbitrum: `https://arb1.arbitrum.io/rpc`, 10,000,000 blocks per `eth_getLogs`)
 4. a provider key, in this order per purpose:
 
@@ -32,6 +32,12 @@ For a chain with id `<id>` and a purpose, the first one that's set wins:
    | `proof` | Alchemy, drpc, Infura |
 
 5. the chain's public RPC, except Base's (`mainnet.base.org` rate limits `eth_getLogs`, so Base needs a key)
+
+A URL appears once, at its first place. The indexer logs each purpose's list at startup.
+
+**Failover.** With more than one provider, `createClient` uses viem's `fallback` transport, in this order (no re-ranking: the providers aren't interchangeable). A request moves to the next provider only on a transient failure (`isTransient` in [errors.ts](../packages/shared/src/errors.ts)): no connection, a timeout, HTTP 5xx / 408 / 429, a rate limit. Any other error is the caller's. A provider's own refusal, such as a log range too wide or `missing trie node`, has to reach the reader, which shrinks the range or counts the attempt, rather than land on a provider with other limits. The whole list is retried as the purpose's client retries (`logs`: not at all). Each failover is logged as a warning, at most once a minute per provider: `optimism proof: https://opt-mainnet.g.alchemy.com/v2/*** failed (…), trying https://lb.drpc.live/optimism/***`.
+
+A provider that can't do what the first one does still fails: if Alchemy is down, an old proof that drpc can't serve fails too, and the commit is retried ([below](#problems-weve-hit): transient failures don't use up its attempts).
 
 `public` skips all of this: the chain's public RPC only (Base's included), so no key is spent and none can leak. Nothing in the indexer or gateway asks for it; it's for scripts and tools such as `bun run prove --public`.
 
@@ -90,8 +96,8 @@ RPC:
 | variable | |
 |---|---|
 | `DRPC_KEY`, `ALCHEMY_KEY`, `INFURA_KEY` | provider keys (any subset) |
-| `RPC_URL_<id>` | explicit URL for a chain, every purpose |
-| `PROOF_RPC_URL_<id>` | explicit URL for a chain's proofs |
+| `RPC_URL_<id>` | explicit URLs for a chain, every purpose (comma-separated: tried first, in order) |
+| `PROOF_RPC_URL_<id>` | explicit URLs for a chain's proofs (comma-separated: tried before `RPC_URL_<id>`) |
 | `BEACON_URL_<id>` | beacon API for an L1 (default for Ethereum: `https://ethereum-beacon-api.publicnode.com`); the batch inbox reads blobs from it |
 
 Indexer (`bun run indexer:<chain>`, or `bun run indexer` with `INDEXER_CHAIN`):
