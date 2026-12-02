@@ -57,6 +57,7 @@ const GATEWAY_PORTS: Record<string, number> = {
 	arbitrum: 8204,
 	celo: 8205,
 	scroll: 8207,
+	robinhood: 8208,
 };
 
 const RESOLVER_ABI = parseAbi([

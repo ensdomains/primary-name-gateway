@@ -17,6 +17,7 @@ Proven from what the rollup itself commits to L1. **Delay** is how far behind th
 | [Optimism](docs/chains/optimism.md)<br>(10) | `op`<br>dispute games<br>(super roots) | 1 h | fault proofs | `minAgeSec`<br>• `0`: ~7 days (finalized)<br>• `T`: T + ~40 min–1.5 h |
 | [Base](docs/chains/base.md)<br>(8453) | `op`<br>dispute games<br>(output roots) | ~20 min | TEE proofs, challengeable with ZK | `minAgeSec`<br>• `0`: ~5 days (finalized)<br>• `T`: T + ~1 h |
 | [Arbitrum One](docs/chains/arbitrum.md)<br>(42161) | `arbitrum`<br>BoLD assertions | 1 h | fault proofs (BoLD) | `minAgeL1Blocks`<br>• `0`: ~6.5 days (confirmed)<br>• `N`: N × 12 s + ~1.2–2.2 h (1,800: 7.7 h measured) |
+| [Robinhood Chain](docs/chains/robinhood.md)<br>(4663) | `arbitrum`<br>BoLD assertions | 32 min | fault proofs (BoLD); two listed validators | `minAgeL1Blocks`<br>• `0`: ~6.5 days (confirmed)<br>• `N`: N × 12 s + ~45 min–1.3 h<br>(no ENS registrar yet; not run live) |
 | [Celo](docs/chains/celo.md)<br>(42220) | `op`<br>dispute games<br>(output roots) | 30 min | OP Succinct Lite: a challenge is answered with a ZK proof; listed proposers and challengers | `minAgeSec`<br>• `0`: ~7 days (finalized)<br>• `T`: T + ~30–60 min<br>(no ENS registrar yet: a mock) |
 | [Scroll](docs/chains/scroll.md)<br>(534352) | `scroll`<br>ZK finalized batches | 1.3–2 h | validity proofs | ~1–3 h (final when posted) |
 | [Linea](docs/chains/linea.md)<br>(59144) | `linea`<br>ZK finalizations | a few hours | validity proofs | ~2–4 h (final when posted) |
@@ -104,6 +105,8 @@ bun run indexer:celo        # :8105 (docs/chains/celo.md: needs RPC_URL_42220)
 bun run gateway:celo        # :8205
 bun run indexer:scroll      # :8107
 bun run gateway:scroll      # :8207
+bun run indexer:robinhood   # :8108 (docs/chains/robinhood.md: needs an archive proof RPC)
+bun run gateway:robinhood   # :8208
 ```
 
 Indexer API: `GET /status` (the deployment's name and commit kind, `l1ChainId`, `l2ChainId`, the registrar and its layout, L2 block time, `minAgeSec` / `minAgeL1Blocks`, sync position, commit counts, the newest valid commit), `/commits?status=valid&limit=2`, `/commits/:id`, `/snapshot?commit=ID&after=KEY`, `/patch?from=A&to=B`, `/changes?after=&until=`. `/snapshot` and `/patch` serve rows in the layout their `x-row-format` header names (OP Stack: [chunks](docs/chains/optimism.md#chunks)). Responses are JSON, gzipped when the client accepts it: a Base `/snapshot` page (50,000 nodes in about 700 chunks) is about 9 MB, or 3.9 MB gzipped.

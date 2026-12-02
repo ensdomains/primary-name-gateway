@@ -86,6 +86,19 @@ export const ARBITRUM: ChainInfo = {
 // ENS's L2ReverseRegistrar: the same address on every chain it's deployed on (docs/registrar.md)
 export const ENS_L2_REVERSE_REGISTRAR: Address = "0x0000000000D8e504002cC26E3Ec46D81971C1664";
 
+export const ROBINHOOD: ChainInfo = {
+	id: 4663,
+	name: "robinhood",
+	drpcSlug: "robinhood",
+	alchemySlug: "robinhood-mainnet",
+	infuraSlug: "robinhood-mainnet",
+	publicRPC: "https://rpc.mainnet.chain.robinhood.com",
+	publicFallback: false, // eth_getProof only ~100 blocks back: the indexer needs a key
+	// eth_getLogs over up to 10,000,000 blocks
+	wideLogsRPC: "https://rpc.mainnet.chain.robinhood.com",
+	logStep: 10_000_000,
+};
+
 export const SCROLL: ChainInfo = {
 	id: 534352,
 	name: "scroll",
@@ -262,6 +275,18 @@ export const ARBITRUM_MAINNET: ArbitrumDeployment = {
 	registrarCreatedAtBlock: 349263357,
 };
 
+// https://l2beat.com/scaling/projects/robinhood (chainId() = 4663 on the rollup)
+export const ROBINHOOD_MAINNET: ArbitrumDeployment = {
+	kind: "arbitrum",
+	l1: MAINNET,
+	l2: ROBINHOOD,
+	Rollup: "0x23A19d23e89166adedbDcB432518AB01e4272D94",
+	// not deployed yet (2026-12-02): ENS's address and the layout of its other deployments are assumed
+	L2ReverseRegistrar: ENS_L2_REVERSE_REGISTRAR,
+	layout: PLAIN_LAYOUT,
+	registrarCreatedAtBlock: 128400000, // no code there at this block
+};
+
 // https://docs.scroll.io/en/developers/scroll-contracts/
 export const SCROLL_MAINNET: ScrollDeployment = {
 	kind: "scroll",
@@ -282,6 +307,7 @@ export const DEPLOYMENTS: Record<string, Deployment> = {
 	arbitrum: ARBITRUM_MAINNET,
 	celo: CELO_MAINNET,
 	scroll: SCROLL_MAINNET,
+	robinhood: ROBINHOOD_MAINNET,
 };
 
 // ENSIP-19 coin type of an EVM chain: 0x80000000 | chainId (Ethereum mainnet keeps 60)
