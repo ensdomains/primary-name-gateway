@@ -27,7 +27,16 @@ import {
 	type RpcTransaction,
 	type Transaction,
 } from "viem";
-import { type CommitSource, errorMessage, NotFinalizedError, type RegistrarIndexer, SyncError } from "./indexer.js";
+import {
+	Attempts,
+	type CommitSource,
+	errorMessage,
+	NotFinalizedError,
+	type RegistrarIndexer,
+	SyncError,
+	TRANSIENT_RETRY_SEC,
+	TransientError,
+} from "./indexer.js";
 import { KZG } from "./kzg.js";
 import { type InboxL2Reader, retryNotFound } from "./l2.js";
 
@@ -42,6 +51,7 @@ export type InboxSourceConfig = {
 	firstScanBlocks: number; // the same with no commits yet: far enough back for a parent that is final
 	maxL1BlockLag: number; // a commit is invalid once its L1 block is this many blocks old (the verifier's maxL1BlockLag)
 	maxAttempts: number;
+	transientRetrySec?: number; // default TRANSIENT_RETRY_SEC
 };
 
 // a blob that starts a channel; id = l1Block * 10000 + txIndex * 10 + blobIndex
@@ -84,10 +94,12 @@ export async function spanBatchParent(
 // in 6.4 minute epochs), so the scan passes it over for the newest batch whose parent is. Commits are valid when found (the verifier trusts the batcher) until
 // they're too old for the verifier, or the batcher is replaced.
 export class InboxCommitSource implements CommitSource {
-	private readonly attempts = new Map<number, number>();
+	private readonly attempts: Attempts;
 	private beaconGenesis: bigint | undefined;
 
-	constructor(readonly config: InboxSourceConfig) {}
+	constructor(readonly config: InboxSourceConfig) {
+		this.attempts = new Attempts(config.maxAttempts, config.transientRetrySec ?? TRANSIENT_RETRY_SEC);
+	}
 
 	async tick(indexer: RegistrarIndexer) {
 		const { l1, intervalSec, scanBlocks, firstScanBlocks } = this.config;
@@ -153,13 +165,12 @@ export class InboxCommitSource implements CommitSource {
 				indexer.log.warn(`batch ${id}: waiting: ${err.message}`);
 				return "later";
 			}
-			const n = (this.attempts.get(id) ?? 0) + 1;
-			this.attempts.set(id, n);
-			if (n < this.config.maxAttempts) {
-				indexer.log.warn(`batch ${id}: attempt ${n} failed:`, errorMessage(err));
+			const f = this.attempts.fail(id, err);
+			if (!f.skip) {
+				indexer.log.warn(`batch ${id}: ${this.attempts.describe(f)}:`, errorMessage(err));
 				return "later";
 			}
-			indexer.log.error(`batch ${id}: skipped after ${n} attempts:`, errorMessage(err));
+			indexer.log.error(`batch ${id}: skipped after ${f.counted} attempts:`, errorMessage(err));
 			indexer.db.putSkipped(id, `${tx.hash}: ${errorMessage(err)}`);
 			return "later";
 		}
@@ -283,12 +294,15 @@ export class InboxCommitSource implements CommitSource {
 		const { beaconURL } = this.config;
 		if (this.beaconGenesis === undefined) {
 			const res = await fetch(`${beaconURL}/eth/v1/beacon/genesis`);
-			if (!res.ok) throw new Error(`beacon genesis: ${res.status}`);
+			if (!res.ok) throw new TransientError(`beacon genesis: ${res.status}`);
 			this.beaconGenesis = BigInt(((await res.json()) as { data: { genesis_time: string } }).data.genesis_time);
 		}
 		const slot = (timestamp - this.beaconGenesis) / 12n;
 		const res = await fetch(`${beaconURL}/eth/v1/beacon/blobs/${slot}?versioned_hashes=${versionedHash}`);
-		if (!res.ok) throw new Error(`beacon blobs ${slot}: ${res.status}`);
+		if (!res.ok) {
+			const msg = `beacon blobs ${slot}: ${res.status}`;
+			throw res.status >= 500 || res.status === 429 ? new TransientError(msg) : new Error(msg);
+		}
 		const [blob] = ((await res.json()) as { data: Hex[] }).data;
 		if (!blob) throw new Error(`beacon: no blob ${versionedHash} in slot ${slot}`);
 		return hexToBytes(blob);

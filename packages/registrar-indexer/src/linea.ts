@@ -17,7 +17,14 @@ import {
 	type PublicClient,
 	parseAbi,
 } from "viem";
-import { type CommitSource, errorMessage, type RegistrarIndexer, SyncError } from "./indexer.js";
+import {
+	Attempts,
+	type CommitSource,
+	errorMessage,
+	type RegistrarIndexer,
+	SyncError,
+	TRANSIENT_RETRY_SEC,
+} from "./indexer.js";
 import type { LineaL2Reader } from "./l2.js";
 
 export const LINEA_ROLLUP_ABI = parseAbi([
@@ -34,7 +41,8 @@ export type LineaSourceConfig = {
 	// on first start, scan finalizations this many L1 blocks back. Shomei only serves
 	// linea_getProof for the last ~day of finalizations, so older ones can't be indexed anyway.
 	lookbackBlocks: number;
-	maxAttempts: number; // give up on a finalization after this many failures
+	maxAttempts: number; // give up on a finalization after this many failures (transient ones aside: Attempts)
+	transientRetrySec?: number; // default TRANSIENT_RETRY_SEC
 	blockTag?: BlockTag; // L1 head to follow (default "finalized": no reorgs)
 	logStep?: number; // L1 eth_getLogs range (default 10000)
 };
@@ -42,15 +50,16 @@ export type LineaSourceConfig = {
 // Watches LineaRollup for finalizations (ZK proven, final once the L1 block is) and snapshots
 // the L2 registrar at each finalized L2 block: the commit is valid immediately.
 export class LineaCommitSource implements CommitSource {
-	private readonly attempts = new Map<number, number>();
+	private readonly attempts: Attempts;
 	private logStep: number;
 
 	constructor(readonly config: LineaSourceConfig) {
 		this.logStep = config.logStep ?? 10000;
+		this.attempts = new Attempts(config.maxAttempts, config.transientRetrySec ?? TRANSIENT_RETRY_SEC);
 	}
 
 	async tick(indexer: RegistrarIndexer) {
-		const { l1, lookbackBlocks, maxAttempts, blockTag = "finalized" } = this.config;
+		const { l1, lookbackBlocks, blockTag = "finalized" } = this.config;
 		const { db } = indexer;
 		const head = Number((await l1.getBlock({ blockTag })).number);
 		let from = Number(db.getState("nextL1Block") ?? -1);
@@ -81,14 +90,13 @@ export class LineaCommitSource implements CommitSource {
 						db.setState("nextL1Block", Number(log.blockNumber));
 						return;
 					}
-					const n = (this.attempts.get(id) ?? 0) + 1;
-					this.attempts.set(id, n);
-					if (n < maxAttempts) {
-						indexer.log.warn(`finalization ${id}: attempt ${n} failed:`, errorMessage(err));
+					const f = this.attempts.fail(id, err);
+					if (!f.skip) {
+						indexer.log.warn(`finalization ${id}: ${this.attempts.describe(f)}:`, errorMessage(err));
 						db.setState("nextL1Block", Number(log.blockNumber)); // retry next tick
 						return;
 					}
-					indexer.log.error(`finalization ${id}: skipped after ${n} attempts:`, errorMessage(err));
+					indexer.log.error(`finalization ${id}: skipped after ${f.counted} attempts:`, errorMessage(err));
 					db.putSkipped(id, errorMessage(err));
 				}
 			}

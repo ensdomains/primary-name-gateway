@@ -17,7 +17,15 @@ import {
 	type OutputRootProof,
 } from "@primary-name-gateway/shared";
 import { type Address, type BlockTag, type PublicClient, zeroHash } from "viem";
-import { type CommitSource, errorMessage, NotFinalizedError, type RegistrarIndexer, SyncError } from "./indexer.js";
+import {
+	Attempts,
+	type CommitSource,
+	errorMessage,
+	NotFinalizedError,
+	type RegistrarIndexer,
+	SyncError,
+	TRANSIENT_RETRY_SEC,
+} from "./indexer.js";
 import type { OPL2Reader } from "./l2.js";
 
 export type OPSourceConfig = {
@@ -26,7 +34,8 @@ export type OPSourceConfig = {
 	l2: OPL2Reader;
 	lookbackSec: number; // on first start, index games created this long ago
 	minFinalAgeSec: number; // don't ask if a game is valid until it is at least this old
-	maxAttempts: number; // give up on a game after this many failures
+	maxAttempts: number; // give up on a game after this many failures (transient ones aside: Attempts)
+	transientRetrySec?: number; // default TRANSIENT_RETRY_SEC
 	// L1 state to trust for discovery and validity (default "finalized": games and their validity can't reorg)
 	l1BlockTag?: BlockTag;
 	// accept unchallenged games this old before they are finalized: must equal the verifier's minAgeSec (default 0: finalized only)
@@ -41,11 +50,13 @@ type GameResult = "done" | "deferred" | "retry";
 // Reorgs: games are discovered from finalized L1 state, and a game whose L2 block isn't finalized
 // yet is deferred (anyone can create a game for any block), so nothing the indexer stores can reorg.
 export class OPCommitSource implements CommitSource {
-	private readonly attempts = new Map<number, number>();
+	private readonly attempts: Attempts;
 	private factory: Address | undefined;
 	private resumed = false;
 
-	constructor(readonly config: OPSourceConfig) {}
+	constructor(readonly config: OPSourceConfig) {
+		this.attempts = new Attempts(config.maxAttempts, config.transientRetrySec ?? TRANSIENT_RETRY_SEC);
+	}
 
 	async tick(indexer: RegistrarIndexer) {
 		this.applyMinAge(indexer);
@@ -154,13 +165,12 @@ export class OPCommitSource implements CommitSource {
 				indexer.log.warn(`game ${id}: deferred: ${err.message}`);
 				return "deferred";
 			}
-			const n = (this.attempts.get(id) ?? 0) + 1;
-			this.attempts.set(id, n);
-			if (n < this.config.maxAttempts) {
-				indexer.log.warn(`game ${id}: attempt ${n} failed:`, errorMessage(err));
+			const f = this.attempts.fail(id, err);
+			if (!f.skip) {
+				indexer.log.warn(`game ${id}: ${this.attempts.describe(f)}:`, errorMessage(err));
 				return "retry";
 			}
-			indexer.log.error(`game ${id}: skipped after ${n} attempts:`, errorMessage(err));
+			indexer.log.error(`game ${id}: skipped after ${f.counted} attempts:`, errorMessage(err));
 			indexer.db.putSkipped(id, `${game}: ${errorMessage(err)}`);
 			return "done";
 		}

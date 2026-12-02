@@ -13,7 +13,7 @@ import {
 import { ArbitrumCommitSource } from "./arbitrum.js";
 import { IndexerDB } from "./db.js";
 import { InboxCommitSource } from "./inbox.js";
-import { type CommitSource, type IndexerConfig, RegistrarIndexer } from "./indexer.js";
+import { type CommitSource, type IndexerConfig, RegistrarIndexer, TRANSIENT_RETRY_SEC } from "./indexer.js";
 import { KZG } from "./kzg.js";
 import { type ChangeReader, RPCInboxReader, RPCLineaReader, RPCOPReader } from "./l2.js";
 import { LineaCommitSource } from "./linea.js";
@@ -26,7 +26,17 @@ export { ArbitrumCommitSource, type ArbitrumSourceConfig } from "./arbitrum.js";
 export { chunkPage, chunkPatch, type NodeSource } from "./chunks.js";
 export { IndexerDB } from "./db.js";
 export { InboxCommitSource, type InboxSourceConfig, spanBatchParent } from "./inbox.js";
-export { type CommitSource, type IndexerConfig, NotFinalizedError, RegistrarIndexer, SyncError } from "./indexer.js";
+export {
+	Attempts,
+	type CommitSource,
+	type IndexerConfig,
+	isTransient,
+	NotFinalizedError,
+	RegistrarIndexer,
+	SyncError,
+	TRANSIENT_RETRY_SEC,
+	TransientError,
+} from "./indexer.js";
 export { KZG } from "./kzg.js";
 export {
 	type BlockWitness,
@@ -56,6 +66,8 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 	const env = process.env;
 	const l1 = createClient(deployment.l1);
 	const maxAttempts = Number(env.INDEXER_MAX_ATTEMPTS ?? 5);
+	// a transient failure (network, timeout, 5xx, rate limit) doesn't count for this long
+	const transientRetrySec = Number(env.INDEXER_TRANSIENT_RETRY_SEC ?? TRANSIENT_RETRY_SEC);
 	if (deployment.kind === "op") {
 		const l2 = new RPCOPReader(
 			deployment,
@@ -71,6 +83,7 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 			lookbackSec: Number(env.INDEXER_LOOKBACK_SEC ?? deployment.gameFinalitySec + 86400),
 			minFinalAgeSec: Number(env.INDEXER_MIN_FINAL_AGE_SEC ?? deployment.gameFinalitySec - 86400),
 			maxAttempts,
+			transientRetrySec,
 			// accept unchallenged games this old before finality; must match the deployed OPFaultVerifier's minAgeSec
 			minAgeSec: Number(env.INDEXER_MIN_AGE_SEC ?? 0),
 		});
@@ -99,6 +112,7 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 			// below the verifier's maxL1BlockLag (EIP-2935 keeps 8191 block hashes)
 			maxL1BlockLag: Number(env.INDEXER_INBOX_MAX_L1_BLOCK_LAG ?? 7200),
 			maxAttempts,
+			transientRetrySec,
 		});
 		return { l2, source };
 	}
@@ -117,6 +131,7 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 			// accept unchallenged assertions this many L1 blocks old; must match the deployed ArbitrumVerifier's minAgeL1Blocks
 			minAgeL1Blocks: Number(env.INDEXER_MIN_AGE_L1_BLOCKS ?? 0),
 			maxAttempts,
+			transientRetrySec,
 		});
 		return { l2, source };
 	}
@@ -133,6 +148,7 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 		// finalizations come every few hours; Shomei keeps proofs for about a day
 		lookbackBlocks: Number(env.INDEXER_LOOKBACK_L1_BLOCKS ?? 3600),
 		maxAttempts,
+		transientRetrySec,
 	});
 	return { l2, source };
 }

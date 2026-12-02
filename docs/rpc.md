@@ -80,6 +80,7 @@ Public RPCs:
 Two rules keep provider trouble from losing data:
 
 - **A failed event sync is not the commit's fault.** It throws `SyncError`, which is retried on the next tick without using up the commit's attempts (`INDEXER_MAX_ATTEMPTS`).
+- **Neither is an RPC outage.** A transient failure (no connection, a timeout, an HTTP 5xx, 408 or 429, a rate limit, a beacon node's 5xx) is retried every tick without using up an attempt, for up to `INDEXER_TRANSIENT_RETRY_SEC` (6 h) while the commit keeps failing. After that it counts, so an error mistaken for transient can't hold the source back for good. Before, about 2.5 minutes of failing proofs (5 ticks) skipped a commit permanently (`isTransient`, `Attempts` in `indexer.ts`).
 - **Proofs are captured once, when the commit is seen.** If the proof provider can't serve that block (not archive, or Shomei has forgotten it), the commit can't be indexed later. Point `PROOF_RPC_URL_<id>` at an archive endpoint for Optimism / Base lookbacks, and keep the Linea indexer running.
 
 ## Environment
@@ -102,7 +103,8 @@ Indexer (`bun run indexer:<chain>`, or `bun run indexer` with `INDEXER_CHAIN`):
 | `INDEXER_DB` | `data/<L2>.sqlite` | One per L2: an L2's sources share it (`base` / `base-inbox` share `data/base.sqlite`, `optimism` / `optimism-inbox` `data/optimism.sqlite`: events and trie), one at a time (a second indexer on the same database refuses to start). Each source's commits stay; switching back resumes where it left off, rebuilding the newest valid commits' tries. |
 | `INDEXER_POLL_MS` | `30000` | |
 | `INDEXER_CATCHUP_BLOCKS` | `10000` | All but Linea: each tick first syncs events to this many blocks below the L2's finalized head, so a new or stopped indexer replays them at once. Commits for older blocks are rebuilt from the newest trie. |
-| `INDEXER_MAX_ATTEMPTS` | `5` | failures before a commit is skipped (sync failures don't count) |
+| `INDEXER_MAX_ATTEMPTS` | `5` | failures before a commit is skipped (sync failures don't count, nor transient ones for a while) |
+| `INDEXER_TRANSIENT_RETRY_SEC` | `21600` | how long transient failures (network, timeout, 5xx, rate limit) are retried before they count as attempts |
 | `INDEXER_LOOKBACK_SEC` | game finality + 1 day | Optimism / Base: how far back the first start looks |
 | `INDEXER_MIN_FINAL_AGE_SEC` | game finality − 1 day | Optimism / Base: start checking validity at this age (with `INDEXER_MIN_AGE_SEC`, at that age instead) |
 | `INDEXER_MIN_AGE_SEC` | `0` | Optimism / Base: accept unchallenged games this old; must equal the verifier's `minAgeSec` ([optimism.md](optimism.md#early-acceptance-minagesec)). Changing it re-checks the valid games. |
