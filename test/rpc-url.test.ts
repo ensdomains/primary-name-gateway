@@ -78,7 +78,7 @@ test("every provider in order: explicit lists, then keys by purpose, then the pu
 });
 
 // a JSON-RPC server answering eth_blockNumber, or failing as told
-function server(fail?: "503" | "rpc error") {
+function server(fail?: "503" | "rpc error" | "chain not allowed") {
 	let calls = 0;
 	const s = Bun.serve({
 		port: 0,
@@ -89,7 +89,9 @@ function server(fail?: "503" | "rpc error") {
 			const answer = ({ id }: { id: number }) =>
 				fail === "rpc error"
 					? { jsonrpc: "2.0", id, error: { code: -32000, message: "missing trie node" } }
-					: { jsonrpc: "2.0", id, result: "0x2a" };
+					: fail === "chain not allowed"
+						? { jsonrpc: "2.0", id, error: { code: 34, message: "Chain not allowed for this key" } }
+						: { jsonrpc: "2.0", id, result: "0x2a" };
 			return Response.json(Array.isArray(body) ? body.map(answer) : answer(body));
 		},
 	});
@@ -126,6 +128,20 @@ test("createClient: a provider's own error is the caller's, not a failover", asy
 	try {
 		await expect(client.getBlockNumber({ cacheTime: 0 })).rejects.toThrow("missing trie node");
 		expect(up.calls()).toBe(0);
+	} finally {
+		refusing.stop();
+		up.stop();
+	}
+});
+
+test("createClient: a provider that can't serve the chain at all fails over too", async () => {
+	const refusing = server("chain not allowed"); // drpc, with a key not allowed this chain
+	const up = server();
+	process.env.RPC_URL_999 = `${refusing.url},${up.url}`;
+	const client = createClient(local, "default", () => {});
+	try {
+		expect(await client.getBlockNumber({ cacheTime: 0 })).toBe(42n);
+		expect(up.calls()).toBe(1);
 	} finally {
 		refusing.stop();
 		up.stop();

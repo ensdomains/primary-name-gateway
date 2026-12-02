@@ -9,7 +9,7 @@ import type { TrieRow } from "./trie.js";
 // invalid: OP game lost, was blacklisted, or its claim doesn't match L2
 export type CommitStatus = "pending" | "valid" | "invalid";
 
-export type CommitKind = "op" | "linea" | "inbox" | "arbitrum";
+export type CommitKind = "op" | "linea" | "inbox" | "arbitrum" | "scroll";
 
 type CommitBase = {
 	id: number; // OP: dispute game index, Linea: finalized L2 block, inbox: see InboxCommit
@@ -63,7 +63,14 @@ export type ArbitrumCommit = CommitBase & {
 	l1Block: number; // createdAtBlock
 };
 
-export type Commit = OPCommit | LineaCommit | InboxCommit | ArbitrumCommit;
+// a finalized Scroll batch (the last of its bundle); id = batch index
+export type ScrollCommit = CommitBase & {
+	kind: "scroll";
+	l1Block: number; // where it was finalized
+	stateRoot: Hex; // ScrollChain.finalizedStateRoots(id)
+};
+
+export type Commit = OPCommit | LineaCommit | InboxCommit | ArbitrumCommit | ScrollCommit;
 
 // one registrar event, in chain order (see docs/registrar.md)
 //   name:  NameForAddrChanged(addr, name)

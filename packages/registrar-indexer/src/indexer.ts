@@ -254,7 +254,7 @@ export class RegistrarIndexer {
 
 // what each source calls its commits, in logs
 export function commitName(kind: CommitKind): string {
-	return { op: "game", inbox: "batch", arbitrum: "assertion", linea: "finalization" }[kind];
+	return { op: "game", inbox: "batch", arbitrum: "assertion", linea: "finalization", scroll: "batch" }[kind];
 }
 
 // The failures of each commit (game, batch, assertion, finalization) a source is trying to index. A

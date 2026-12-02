@@ -50,5 +50,13 @@ export function verifierContract(d: Deployment, minAgeSec = 0): { contract: stri
 					100000, // maxL2BlockLag: L2 blocks (a few days)
 				],
 			};
+		case "scroll":
+			return {
+				contract: "ScrollVerifier",
+				args: [
+					d.ScrollChain,
+					100, // maxBatchLag: finalized batches (one every 1.5-2 h: about a week)
+				],
+			};
 	}
 }

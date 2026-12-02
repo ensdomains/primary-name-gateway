@@ -1,5 +1,5 @@
 import { type Address, createPublicClient, fallback, http, type PublicClient } from "viem";
-import { isTransient } from "./errors.js";
+import { isRefusedByProvider, isTransient } from "./errors.js";
 import { errorLine } from "./log.js";
 import { OWNABLE_LAYOUT, PLAIN_LAYOUT, type RegistrarLayout } from "./registrar.js";
 
@@ -86,6 +86,18 @@ export const ARBITRUM: ChainInfo = {
 // ENS's L2ReverseRegistrar: the same address on every chain it's deployed on (docs/registrar.md)
 export const ENS_L2_REVERSE_REGISTRAR: Address = "0x0000000000D8e504002cC26E3Ec46D81971C1664";
 
+export const SCROLL: ChainInfo = {
+	id: 534352,
+	name: "scroll",
+	drpcSlug: "scroll",
+	alchemySlug: "scroll-mainnet", // archive proofs, but eth_getLogs fails over any range
+	infuraSlug: "scroll-mainnet", // eth_getLogs up to 10000 blocks, proofs only near the head
+	publicRPC: "https://rpc.scroll.io", // archive proofs; batches of at most ~10 requests
+	// eth_getLogs over the registrar's whole history (25M blocks) in one request
+	wideLogsRPC: "https://rpc.scroll.io",
+	logStep: 10_000_000,
+};
+
 type DeploymentBase = {
 	l1: L1ChainInfo;
 	l2: ChainInfo;
@@ -152,7 +164,13 @@ export type ArbitrumDeployment = DeploymentBase & {
 	Rollup: Address; // RollupProxy: latestConfirmed(), getAssertion(), AssertionCreated
 };
 
-export type Deployment = OPDeployment | LineaDeployment | InboxDeployment | ArbitrumDeployment;
+// Scroll: finalized (ZK proven) batches on L1, Merkle-Patricia state (ScrollVerifier, docs/chains/scroll.md)
+export type ScrollDeployment = DeploymentBase & {
+	kind: "scroll";
+	ScrollChain: Address; // lastFinalizedBatchIndex(), finalizedStateRoots(batch), FinalizeBatch
+};
+
+export type Deployment = OPDeployment | LineaDeployment | InboxDeployment | ArbitrumDeployment | ScrollDeployment;
 
 // https://docs.optimism.io/superchain/addresses
 // https://docs.ens.domains/ensip/19/#annex-supported-chains
@@ -244,6 +262,17 @@ export const ARBITRUM_MAINNET: ArbitrumDeployment = {
 	registrarCreatedAtBlock: 349263357,
 };
 
+// https://docs.scroll.io/en/developers/scroll-contracts/
+export const SCROLL_MAINNET: ScrollDeployment = {
+	kind: "scroll",
+	l1: MAINNET,
+	l2: SCROLL,
+	ScrollChain: "0xa13BAF47339d63B743e7Da8741db5456DAc1E556",
+	L2ReverseRegistrar: ENS_L2_REVERSE_REGISTRAR,
+	layout: PLAIN_LAYOUT,
+	registrarCreatedAtBlock: 16604272,
+};
+
 export const DEPLOYMENTS: Record<string, Deployment> = {
 	optimism: OP_MAINNET,
 	base: BASE_MAINNET,
@@ -252,6 +281,7 @@ export const DEPLOYMENTS: Record<string, Deployment> = {
 	"base-inbox": BASE_MAINNET_INBOX,
 	arbitrum: ARBITRUM_MAINNET,
 	celo: CELO_MAINNET,
+	scroll: SCROLL_MAINNET,
 };
 
 // ENSIP-19 coin type of an EVM chain: 0x80000000 | chainId (Ethereum mainnet keeps 60)
@@ -327,9 +357,10 @@ export function beaconURL(chain: L1ChainInfo): string {
 }
 
 // A client over a purpose's providers (rpcURLs). With more than one, a transient failure (no connection,
-// a timeout, 5xx, 429, a rate limit) moves the request to the next; any other error is the caller's (a log
-// range a provider refuses has to reach the reader, which shrinks it). `warn` hears of each failover, at
-// most once a minute per provider.
+// a timeout, 5xx, 429, a rate limit) or a provider that can't serve the request at all (a key without the
+// chain, a bad key, a missing method) moves the request to the next; any other error is the caller's (a
+// log range a provider refuses has to reach the reader, which shrinks it). `warn` hears of each failover,
+// at most once a minute per provider.
 export function createClient(
 	chain: ChainInfo,
 	purpose?: RPCPurpose,
@@ -344,12 +375,12 @@ export function createClient(
 	const warned = new Map<string, number>();
 	const transport = fallback(
 		urls.map((url) => http(url, options)),
-		{ rank: false, ...retry, shouldThrow: (err) => !isTransient(err) },
+		{ rank: false, ...retry, shouldThrow: (err) => !failOver(err) },
 	);
 	const client = createPublicClient({ transport });
 	client.transport.onResponse(({ status, error, transport: t }) => {
 		const url: string | undefined = t.value?.url;
-		if (status !== "error" || !url || !isTransient(error)) return;
+		if (status !== "error" || !url || !failOver(error)) return;
 		const i = urls.indexOf(url);
 		const now = Date.now();
 		if (now - (warned.get(url) ?? 0) < 60_000) return;
@@ -364,6 +395,8 @@ export function createClient(
 	});
 	return client;
 }
+
+const failOver = (err: unknown) => isTransient(err) || isRefusedByProvider(err);
 
 // remove secrets from urls before logging
 export function redactURL(url: string): string {

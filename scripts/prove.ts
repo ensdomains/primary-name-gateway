@@ -56,6 +56,7 @@ const GATEWAY_PORTS: Record<string, number> = {
 	"base-inbox": 8203,
 	arbitrum: 8204,
 	celo: 8205,
+	scroll: 8207,
 };
 
 const RESOLVER_ABI = parseAbi([
@@ -165,6 +166,21 @@ async function proofBlock(d: Deployment, commitProof: Hex): Promise<{ block: num
 		case "linea": {
 			const [block] = decodeAbiParameters([{ type: "uint256" }], commitProof);
 			return { block: Number(block), commit: "finalization" };
+		}
+		case "scroll": {
+			// the proof names a batch; the gateway says which L2 block it serves, checked against L1's root
+			const [batch] = decodeAbiParameters([{ type: "uint256" }], commitProof);
+			const root = await createClient(d.l1).readContract({
+				address: d.ScrollChain,
+				abi: parseAbi(["function finalizedStateRoots(uint256) view returns (bytes32)"]),
+				functionName: "finalizedStateRoots",
+				args: [batch],
+			});
+			const block = status.served?.l2Block;
+			if (block === undefined) throw new Error("the gateway serves no commit");
+			const header = await createClient(d.l2).getBlock({ blockNumber: BigInt(block) });
+			if (header.stateRoot !== root) throw new Error(`L2 block ${block} isn't batch ${batch}'s (state root)`);
+			return { block, commit: `batch ${batch}` };
 		}
 		case "arbitrum": {
 			const p = decodeArbitrumCommitProof(commitProof);
