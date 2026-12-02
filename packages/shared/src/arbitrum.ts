@@ -1,4 +1,4 @@
-// Arbitrum (BoLD): assertions on L1 name L2 blocks. See docs/arbitrum.md and ArbitrumVerifier.sol.
+// Arbitrum (BoLD): assertions on L1 name L2 blocks. See docs/chains/arbitrum.md and ArbitrumVerifier.sol.
 // https://github.com/OffchainLabs/nitro-contracts (src/rollup/Assertion.sol, AssertionState.sol, IRollupCore.sol)
 
 import { decodeAbiParameters, encodeAbiParameters, encodePacked, type Hex, keccak256, parseAbi } from "viem";

@@ -3,13 +3,13 @@
 | chain | Linea |
 |---|---|
 | chain id / coin type | 59144 / `0x8000e708` |
-| registrar | `0x0000000000D8e504002cC26E3Ec46D81971C1664` (plain layout, see [registrar.md](registrar.md)) |
+| registrar | `0x0000000000D8e504002cC26E3Ec46D81971C1664` (plain layout, see [registrar.md](../registrar.md)) |
 | L1 contract | `LineaRollup` `0xd19d4B5d358258f05D7B411E21A1460D11B0876F` |
 | commit | a finalization: `DataFinalizedV3(start, end, shnarf, parentStateRootHash, finalStateRootHash)` |
 | commit id | the finalized L2 block (`endBlockNumber`) |
 | valid when | the L1 block is finalized (the state is ZK proven), every few hours |
 | state trie | Shomei sparse Merkle trie (Poseidon2 over KoalaBear), `linea_getProof` |
-| verifier | [`LineaVerifier`](../packages/contracts/src/linea/LineaVerifier.sol)`(rollup, maxL2BlockLag)` + [`LineaTrie`](../packages/contracts/src/linea/LineaTrie.sol) |
+| verifier | [`LineaVerifier`](../../packages/contracts/src/linea/LineaVerifier.sol)`(rollup, maxL2BlockLag)` + [`LineaTrie`](../../packages/contracts/src/linea/LineaTrie.sol) |
 | `verifyName` gas | ~11M (short or unset), ~13M (84 bytes), ~16M (254 bytes) |
 
 ## The trie
@@ -22,11 +22,11 @@ The world state and each contract's storage use the same trie ([Shomei `ZKTrie`]
 - storage: `hkey = H(pad(slot))`, `hval = H(pad(value))`; accounts: `hkey` of the padded address, `hval` of the 6-word account (`nonce, balance, storageRoot, snarkCodeHash, keccakCodeHash, codeSize`)
 - the slots first written in a block are inserted after the block, in `hkey` order
 
-Because leaf indices depend on insertion order, the indexer applies each L2 block's changes together, sorted by `hkey` (`LineaStorageTrie.commit()` in [linea.ts](../packages/shared/src/linea.ts)), as Shomei does. It is checked against merkle-builder's independent `LineaStorage` ([test/linea.test.ts](../test/linea.test.ts)) and against mainnet (see below).
+Because leaf indices depend on insertion order, the indexer applies each L2 block's changes together, sorted by `hkey` (`LineaStorageTrie.commit()` in [linea.ts](../../packages/shared/src/linea.ts)), as Shomei does. It is checked against merkle-builder's independent `LineaStorage` ([test/linea.test.ts](../../test/linea.test.ts)) and against mainnet (see below).
 
 ## Commits
 
-The indexer's `LineaCommitSource` ([linea.ts](../packages/registrar-indexer/src/linea.ts)) scans `DataFinalizedV3` up to the L1 `finalized` block. For each finalization it:
+The indexer's `LineaCommitSource` ([linea.ts](../../packages/registrar-indexer/src/linea.ts)) scans `DataFinalizedV3` up to the L1 `finalized` block. For each finalization it:
 
 1. Fetches the registrar's account proof with `linea_getProof(registrar, [], endBlock)` **right away**. Shomei only serves proofs for roughly the last 10–20 finalizations (about a day), so a finalization the indexer misses is retried and then skipped.
 2. Checks the proof against `finalStateRootHash`, and that the leaf is the registrar's (`hkey` and `hval`).
@@ -52,11 +52,11 @@ Poseidon2 costs ~50–60k gas per 32-byte block on L1. A `linea_getProof` path c
 
 ### Canonical keys
 
-Poseidon2 reduces input limbs mod p, so a leaf whose `hkey` has a limb increased by p hashes the same as the real leaf. Without a check, such a leaf could bound an exclusion and "prove" that an existing key is absent. `LineaTrie.find` requires every 32-bit limb of the bounding keys to be < p. [`test_exclusionAliasedKey`](../packages/contracts/test/LineaVerifier.t.sol) builds the attack from mainnet data and shows it rejected.
+Poseidon2 reduces input limbs mod p, so a leaf whose `hkey` has a limb increased by p hashes the same as the real leaf. Without a check, such a leaf could bound an exclusion and "prove" that an existing key is absent. `LineaTrie.find` requires every 32-bit limb of the bounding keys to be < p. [`test_exclusionAliasedKey`](../../packages/contracts/test/LineaVerifier.t.sol) builds the attack from mainnet data and shows it rejected.
 
 ## Trie rows
 
-What the indexer serves and the gateway stores ([linea.ts](../packages/shared/src/linea.ts)):
+What the indexer serves and the gateway stores ([linea.ts](../../packages/shared/src/linea.ts)):
 
 | path | node |
 |---|---|
@@ -67,11 +67,11 @@ What the indexer serves and the gateway stores ([linea.ts](../packages/shared/sr
 
 The gateway builds multiproofs by copying `h` and `l` rows; it hashes only slot keys and the root row. An exclusion proof needs the greatest key below the missing one, which is `NodeStore.floor("k", ...)`.
 
-The trie is mutable, so the indexer logs its rows per L2 block in a `RowLog` ([tries.ts](../packages/registrar-indexer/src/tries.ts)) and keeps only the versions its retained commits need; a patch is the rows that changed between two versions.
+The trie is mutable, so the indexer logs its rows per L2 block in a `RowLog` ([tries.ts](../../packages/registrar-indexer/src/tries.ts)) and keeps only the versions its retained commits need; a patch is the rows that changed between two versions.
 
 ## Contracts and licensing
 
-`Poseidon2.sol` is vendored from Linea ([lib/README.md](../packages/contracts/src/lib/README.md)), made `internal` and memory-based. Linea's `SparseMerkleProof.sol` is AGPL-3.0, so `LineaTrie.sol` is an independent implementation. Contracts build with solc 0.8.33 and via-IR (Poseidon2 is ~16% cheaper with it).
+`Poseidon2.sol` is vendored from Linea ([lib/README.md](../../packages/contracts/src/lib/README.md)), made `internal` and memory-based. Linea's `SparseMerkleProof.sol` is AGPL-3.0, so `LineaTrie.sol` is an independent implementation. Contracts build with solc 0.8.33 and via-IR (Poseidon2 is ~16% cheaper with it).
 
 ## Operating
 
