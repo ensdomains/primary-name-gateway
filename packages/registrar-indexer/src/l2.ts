@@ -9,6 +9,7 @@ import {
 	type OPDeployment,
 	REGISTRAR_ABI,
 	type RpcBlockHeader,
+	type ScrollDeployment,
 	toLog,
 } from "@primary-name-gateway/shared";
 import {
@@ -231,7 +232,7 @@ export class RPCLineaReader extends RPCChangeReader implements LineaL2Reader {
 // headers by number or hash, account proofs and the finalized head: the batch inbox and Arbitrum
 export class RPCInboxReader extends RPCChangeReader implements InboxL2Reader {
 	constructor(
-		override readonly deployment: InboxDeployment | ArbitrumDeployment,
+		override readonly deployment: InboxDeployment | ArbitrumDeployment | ScrollDeployment,
 		logsClient: PublicClient,
 		readonly proofClient: PublicClient, // eth_getProof
 		log?: (...args: unknown[]) => void,

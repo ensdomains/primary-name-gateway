@@ -21,6 +21,7 @@ import { LineaCommitSource } from "./linea.js";
 import { lockDatabase } from "./lock.js";
 import { OPCommitSource } from "./op.js";
 import { n } from "./progress.js";
+import { ScrollCommitSource } from "./scroll.js";
 import { serveIndexer } from "./server.js";
 
 export { ArbitrumCommitSource, type ArbitrumSourceConfig } from "./arbitrum.js";
@@ -56,6 +57,7 @@ export {
 export { LINEA_ROLLUP_ABI, LineaCommitSource, type LineaSourceConfig } from "./linea.js";
 export { lockDatabase } from "./lock.js";
 export { OPCommitSource, type OPSourceConfig } from "./op.js";
+export { SCROLL_CHAIN_ABI, ScrollCommitSource, type ScrollSourceConfig } from "./scroll.js";
 export { serveIndexer } from "./server.js";
 export { KeptVersions, SqlRowLog } from "./sql-row-log.js";
 export { createIndexerTrie, type IndexerTrie, MPTIndexerTrie, RowLog } from "./tries.js";
@@ -131,6 +133,24 @@ function createSource(deployment: Deployment, log: Log): { l2: ChangeReader; sou
 			minAgeL1Blocks: Number(env.INDEXER_MIN_AGE_L1_BLOCKS ?? 0),
 			maxAttempts,
 			transientRetrySec,
+		});
+		return { l2, source };
+	}
+	if (deployment.kind === "scroll") {
+		const l2 = new RPCInboxReader(
+			deployment,
+			createClient(deployment.l2, "logs", log.warn),
+			createClient(deployment.l2, "proof", log.warn),
+			log,
+		);
+		const source = new ScrollCommitSource({
+			deployment,
+			l1,
+			l2,
+			maxAttempts,
+			transientRetrySec,
+			// below the verifier's maxBatchLag (scripts/verifiers.ts: 100)
+			maxBatchLag: Number(env.INDEXER_SCROLL_MAX_BATCH_LAG ?? 90),
 		});
 		return { l2, source };
 	}
