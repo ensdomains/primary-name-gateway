@@ -3,21 +3,12 @@
 // a short name, a long name and an unset address.
 //   bun scripts/linea-fixture.ts
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dataSlots, LINEA_MAINNET, primarySlot, REGISTRAR_ABI, rpcURL } from "@primary-name-gateway/shared";
-import {
-	createPublicClient,
-	decodeAbiParameters,
-	getAbiItem,
-	type Hex,
-	http,
-	numberToHex,
-	parseAbi,
-	toHex,
-} from "viem";
+import { createClient, dataSlots, LINEA_MAINNET, primarySlot, REGISTRAR_ABI } from "@primary-name-gateway/shared";
+import { decodeAbiParameters, getAbiItem, type Hex, numberToHex, parseAbi, toHex } from "viem";
 
 const d = LINEA_MAINNET;
-const l1 = createPublicClient({ transport: http(rpcURL(d.l1)) });
-const l2 = createPublicClient({ transport: http(rpcURL(d.l2)) });
+const l1 = createClient(d.l1);
+const l2 = createClient(d.l2);
 const ROLLUP_ABI = parseAbi([
 	"function currentL2BlockNumber() view returns (uint256)",
 	"function stateRootHashes(uint256) view returns (bytes32)",

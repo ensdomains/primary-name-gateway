@@ -86,14 +86,15 @@ test("every provider in order: explicit lists, then keys by purpose, then the pu
 	expect(rpcURL(op)).toBe("http://one");
 });
 
-// a JSON-RPC server answering eth_blockNumber, or failing as told
-function server(fail?: "503" | "rpc error" | "chain not allowed") {
+// a JSON-RPC server answering eth_blockNumber, or failing as told (`failFirst`: only its first calls)
+function server(fail?: "503" | "403" | "rpc error" | "chain not allowed", failFirst = Infinity) {
 	let calls = 0;
 	const s = Bun.serve({
 		port: 0,
 		fetch: async (req) => {
-			calls++;
+			if (++calls > failFirst) fail = undefined;
 			if (fail === "503") return new Response("down", { status: 503 });
+			if (fail === "403") return new Response("forbidden", { status: 403 });
 			const body = (await req.json()) as { id: number } | { id: number }[]; // the client batches
 			const answer = ({ id }: { id: number }) =>
 				fail === "rpc error"
@@ -154,5 +155,47 @@ test("createClient: a provider that can't serve the chain at all fails over too"
 	} finally {
 		refusing.stop();
 		up.stop();
+	}
+});
+
+test("createClient: when every provider fails transiently, the list is tried again", async () => {
+	const flaky = server("503", 1);
+	process.env.RPC_URL_999 = flaky.url;
+	try {
+		expect(await createClient(local, "default").getBlockNumber({ cacheTime: 0 })).toBe(42n);
+		expect(flaky.calls()).toBe(2);
+	} finally {
+		flaky.stop();
+	}
+});
+
+test("createClient: a refusal isn't retried (viem would, 5 times, on HTTP 403)", async () => {
+	const refusing = server("403");
+	process.env.RPC_URL_999 = refusing.url;
+	try {
+		await expect(createClient(local, "proof").getBlockNumber({ cacheTime: 0 })).rejects.toThrow();
+		expect(refusing.calls()).toBe(1);
+	} finally {
+		refusing.stop();
+	}
+});
+
+test("createClient: logs never retries eth_getLogs (the reader shrinks the range), but retries the rest", async () => {
+	const flaky = server("503", 1);
+	process.env.RPC_URL_999 = flaky.url;
+	const client = createClient(local, "logs");
+	try {
+		await expect(client.getLogs({ fromBlock: 0n, toBlock: 1n })).rejects.toThrow();
+		expect(flaky.calls()).toBe(1);
+		const again = server("503", 1);
+		process.env.RPC_URL_999 = again.url;
+		try {
+			expect(await createClient(local, "logs").getBlockNumber({ cacheTime: 0 })).toBe(42n);
+			expect(again.calls()).toBe(2);
+		} finally {
+			again.stop();
+		}
+	} finally {
+		flaky.stop();
 	}
 });

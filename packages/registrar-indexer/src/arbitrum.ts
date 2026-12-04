@@ -11,6 +11,7 @@ import {
 	encodeBlockHeader,
 	encodeMPTProof,
 	MACHINE_FINISHED,
+	retry,
 } from "@primary-name-gateway/shared";
 import { type BlockTag, getAbiItem, type Hex, type PublicClient } from "viem";
 import {
@@ -92,12 +93,14 @@ export class ArbitrumCommitSource implements CommitSource {
 
 	private async getConfirmPeriod(): Promise<number> {
 		this.confirmPeriod ??= Number(
-			await retry(() =>
-				this.config.l1.readContract({
-					address: this.config.deployment.Rollup,
-					abi: BOLD_ROLLUP_ABI,
-					functionName: "confirmPeriodBlocks",
-				}),
+			await retry(
+				() =>
+					this.config.l1.readContract({
+						address: this.config.deployment.Rollup,
+						abi: BOLD_ROLLUP_ABI,
+						functionName: "confirmPeriodBlocks",
+					}),
+				L1_RETRY,
 			),
 		);
 		return this.confirmPeriod;
@@ -117,13 +120,15 @@ export class ArbitrumCommitSource implements CommitSource {
 		}
 		while (next <= head) {
 			const to = Math.min(head, next + logStep - 1);
-			const logs = await retry(() =>
-				l1.getLogs({
-					address: deployment.Rollup,
-					event: ASSERTION_CREATED,
-					fromBlock: BigInt(next),
-					toBlock: BigInt(to),
-				}),
+			const logs = await retry(
+				() =>
+					l1.getLogs({
+						address: deployment.Rollup,
+						event: ASSERTION_CREATED,
+						fromBlock: BigInt(next),
+						toBlock: BigInt(to),
+					}),
+				L1_RETRY,
 			);
 			for (const log of logs) {
 				const id = Number(log.blockNumber) * 10000 + log.logIndex;
@@ -270,18 +275,20 @@ export class ArbitrumCommitSource implements CommitSource {
 		const nodes = new Map<Hex, Node>();
 		for (let i = 0; i < hashes.length; i += 25) {
 			const batch = hashes.slice(i, i + 25);
-			const got = await retry(() =>
-				Promise.all(
-					batch.map((h) =>
-						l1.readContract({
-							address: deployment.Rollup,
-							abi: BOLD_ROLLUP_ABI,
-							functionName: "getAssertion",
-							args: [h],
-							blockTag,
-						}),
+			const got = await retry(
+				() =>
+					Promise.all(
+						batch.map((h) =>
+							l1.readContract({
+								address: deployment.Rollup,
+								abi: BOLD_ROLLUP_ABI,
+								functionName: "getAssertion",
+								args: [h],
+								blockTag,
+							}),
+						),
 					),
-				),
+				L1_RETRY,
 			);
 			for (const [j, h] of batch.entries()) nodes.set(h, got[j]);
 		}
@@ -311,13 +318,4 @@ function chainAccepted(hashes: Hex[], nodes: Map<Hex, Node>): boolean {
 }
 
 // Infura sometimes answers eth_getLogs with nothing: ask again before failing the tick
-async function retry<T>(f: () => Promise<T>): Promise<T> {
-	for (let i = 1; ; i++) {
-		try {
-			return await f();
-		} catch (err) {
-			if (i === 4) throw err;
-			await new Promise((resolve) => setTimeout(resolve, 500 * i));
-		}
-	}
-}
+const L1_RETRY = { attempts: 4, delayMs: 500 };
