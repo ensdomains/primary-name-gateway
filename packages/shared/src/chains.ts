@@ -1,5 +1,5 @@
-import { type Address, createPublicClient, fallback, http, type PublicClient } from "viem";
-import { isRefusedByProvider, isTransient } from "./errors.js";
+import { type Address, createPublicClient, fallback, http, type PublicClient, type Transport } from "viem";
+import { isRefusedByProvider, isTransient, retry } from "./errors.js";
 import { errorLine } from "./log.js";
 import { OWNABLE_LAYOUT, PLAIN_LAYOUT, type RegistrarLayout } from "./registrar.js";
 
@@ -320,7 +320,8 @@ export function coinTypeFromChainId(chainId: number): bigint {
 }
 
 // "default": general calls
-// "logs": eth_getLogs over large ranges; not retried, the caller shrinks the range
+// "logs": eth_getLogs over large ranges (never retried: the caller shrinks the range), and the reads
+//          that go with them: headers, the finalized head
 // "proof": eth_getProof / linea_getProof at historical blocks (OP Stack lookback needs archive state)
 // "public": the chain's public RPC only, never a key or an RPC_URL_<id> (which may hold one)
 export type RPCPurpose = "default" | "logs" | "proof" | "public";
@@ -382,45 +383,61 @@ export function beaconURL(chain: L1ChainInfo): string {
 	return url;
 }
 
-// A client over a purpose's providers (rpcURLs). With more than one, a transient failure (no connection,
-// a timeout, 5xx, 429, a rate limit) or a provider that can't serve the request at all (a key without the
-// chain, a bad key, a missing method) moves the request to the next; any other error is the caller's (a
-// log range a provider refuses has to reach the reader, which shrinks it). `warn` hears of each failover,
-// at most once a minute per provider.
+// A client over a purpose's providers (rpcURLs). A transient failure (no connection, a timeout, 5xx, 429,
+// a rate limit) or a provider that can't serve the request at all (a key without the chain, a bad key, a
+// missing method) moves the request to the next provider; any other error is the caller's (a log range a
+// provider refuses has to reach the reader, which shrinks it). When the last one fails transiently, the
+// list is tried again, with backoff (CLIENT_RETRY), except for "logs" eth_getLogs. `warn` hears of each
+// failover, at most once a minute per provider.
 export function createClient(
 	chain: ChainInfo,
-	purpose?: RPCPurpose,
+	purpose: RPCPurpose = "default",
 	warn: (...args: unknown[]) => void = console.warn,
 ): PublicClient {
 	const urls = rpcURLs(chain, purpose);
-	// an oversized log range fails the same way every time, slowly: the caller shrinks it instead
 	const logs = purpose === "logs";
-	const retry = logs ? { retryCount: 0 } : { retryCount: 5, retryDelay: 500 };
 	const options = { batch: true, timeout: logs ? 30_000 : 60_000 };
-	if (urls.length === 1) return createPublicClient({ transport: http(urls[0], { ...options, ...retry }) });
-	const warned = new Map<string, number>();
-	const transport = fallback(
+	// viem's own retries are off: they'd re-run the list on refusals we treat as final (HTTP 403, 413)
+	const list = fallback(
 		urls.map((url) => http(url, options)),
-		{ rank: false, ...retry, shouldThrow: (err) => !failOver(err) },
+		{ rank: false, retryCount: 0, shouldThrow: (err) => !failOver(err) },
 	);
-	const client = createPublicClient({ transport });
-	client.transport.onResponse(({ status, error, transport: t }) => {
-		const url: string | undefined = t.value?.url;
-		if (status !== "error" || !url || !failOver(error)) return;
-		const i = urls.indexOf(url);
-		const now = Date.now();
-		if (now - (warned.get(url) ?? 0) < 60_000) return;
-		warned.set(url, now);
-		const what = `${chain.name} ${purpose ?? "default"}`;
-		const reason = errorLine(error);
-		warn(
-			i < urls.length - 1
-				? `${what}: ${redactURL(url)} failed (${reason}), trying ${redactURL(urls[i + 1])}`
-				: `${what}: ${redactURL(url)}, the last provider, failed (${reason})`,
-		);
-	});
-	return client;
+	const warned = new Map<string, number>();
+	const transport: Transport = (params) => {
+		const t = list({ ...params, retryCount: 0 });
+		if (urls.length > 1) {
+			t.value?.onResponse(({ status, error, transport: p }) => {
+				const url: string | undefined = p.value?.url;
+				if (status !== "error" || !url || !failOver(error)) return;
+				const now = Date.now();
+				if (now - (warned.get(url) ?? 0) < 60_000) return;
+				warned.set(url, now);
+				const i = urls.indexOf(url);
+				const what = `${chain.name} ${purpose}`;
+				const reason = errorLine(error);
+				warn(
+					i < urls.length - 1
+						? `${what}: ${redactURL(url)} failed (${reason}), trying ${redactURL(urls[i + 1])}`
+						: `${what}: ${redactURL(url)}, the last provider, failed (${reason})`,
+				);
+			});
+		}
+		const request: typeof t.request = (args, opts) =>
+			logs && args.method === "eth_getLogs"
+				? t.request(args, opts) // an oversized range fails the same way every time, slowly
+				: retry(() => t.request(args, opts), CLIENT_RETRY);
+		return { ...t, request };
+	};
+	return createPublicClient({ transport });
 }
+
+// 6 attempts over 15.5 s: a transient failure, or an internal error (-32603), which viem retried too
+// and some providers answer now and then
+const CLIENT_RETRY = {
+	attempts: 6,
+	delayMs: 500,
+	when: (err: unknown) => isTransient(err) || (err as { code?: unknown }).code === -32603,
+};
 
 const failOver = (err: unknown) => isTransient(err) || isRefusedByProvider(err);
 

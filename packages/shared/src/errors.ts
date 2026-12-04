@@ -4,13 +4,26 @@
 export class TransientError extends Error {}
 
 export function isTransient(err: unknown): boolean {
+	if (isRateLimited(err)) return true;
 	type E = { name?: string; status?: number; code?: string; message?: string; cause?: unknown };
 	for (let e = err as E | undefined; e; e = e.cause as E | undefined) {
-		if (e instanceof TransientError || e instanceof TypeError) return true; // TypeError: fetch failed
+		if (e instanceof TransientError) return true;
 		if (e.name === "TimeoutError") return true;
-		if (e.status !== undefined && (e.status === 408 || e.status === 429 || e.status >= 500)) return true;
+		if (e.status !== undefined && (e.status === 408 || e.status >= 500)) return true;
 		if (/^(ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE|UND_ERR)/.test(e.code ?? "")) return true;
-		if (/too many requests|rate limit|timed? ?out|socket hang up|network error/i.test(e.message ?? "")) return true;
+		if (/timed? ?out|socket hang up|network error/i.test(e.message ?? "")) return true;
+	}
+	return false;
+}
+
+// The transient failures that say "slow down": HTTP 429, a rate-limit message, or a TypeError (fetch
+// failed, or viem choking on a throttled provider's reply without a result). A log reader retries the
+// same range after these rather than a smaller one.
+export function isRateLimited(err: unknown): boolean {
+	type E = { status?: number; message?: string; cause?: unknown };
+	for (let e = err as E | undefined; e; e = e.cause as E | undefined) {
+		if (e instanceof TypeError) return true;
+		if (e.status === 429 || /too many requests|rate limit/i.test(e.message ?? "")) return true;
 	}
 	return false;
 }
@@ -33,4 +46,26 @@ export function isRefusedByProvider(err: unknown): boolean {
 		}
 	}
 	return false;
+}
+
+export type RetryOptions = {
+	attempts: number; // in all
+	delayMs: number; // before the second attempt, doubling after each
+	when?: (err: unknown) => boolean; // the failures worth another attempt (default: any)
+	onRetry?: (err: unknown, delayMs: number) => void;
+};
+
+// The one retry loop: RPC clients (createClient), and readers working around a provider's quirks.
+export async function retry<T>(f: () => Promise<T>, options: RetryOptions): Promise<T> {
+	const { attempts, delayMs, when = () => true, onRetry } = options;
+	for (let i = 1; ; i++) {
+		try {
+			return await f();
+		} catch (err) {
+			if (i >= attempts || !when(err)) throw err;
+			const ms = delayMs * 2 ** (i - 1);
+			onRetry?.(err, ms);
+			await new Promise((resolve) => setTimeout(resolve, ms));
+		}
+	}
 }

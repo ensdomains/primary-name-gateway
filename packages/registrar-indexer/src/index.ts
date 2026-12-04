@@ -24,6 +24,7 @@ import { n } from "./progress.js";
 import { ScrollCommitSource } from "./scroll.js";
 import { serveIndexer } from "./server.js";
 
+export { isRateLimited, retry } from "@primary-name-gateway/shared";
 export { ArbitrumCommitSource, type ArbitrumSourceConfig } from "./arbitrum.js";
 export { chunkPage, chunkPatch, type NodeSource } from "./chunks.js";
 export { IndexerDB } from "./db.js";
@@ -44,7 +45,6 @@ export {
 	type BlockWitness,
 	type ChangeReader,
 	type InboxL2Reader,
-	isRateLimited,
 	type L2BlockRef,
 	type LineaL2Reader,
 	type OPL2Reader,

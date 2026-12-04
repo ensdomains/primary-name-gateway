@@ -14,28 +14,18 @@ import {
 	primarySlot,
 	REGISTRAR_ABI,
 	type RpcBlockHeader,
-	rpcURL,
+	retry,
 } from "@primary-name-gateway/shared";
-import { bytesToHex, createPublicClient, getAbiItem, type Hex, http, numberToHex } from "viem";
+import { bytesToHex, getAbiItem, type Hex, numberToHex } from "viem";
 
 const ROLLUP = "0x4DCeB440657f21083db8aDd07665f8ddBe1DCfc0";
 const REGISTRAR = ARBITRUM_MAINNET.L2ReverseRegistrar;
-// unbatched: Infura sometimes answers a batched eth_getLogs with nothing
-const l1 = createPublicClient({ transport: http(rpcURL(MAINNET), { retryCount: 5 }) });
+const l1 = createClient(MAINNET);
 const l2 = createClient(ARBITRUM);
 const l2proof = createClient(ARBITRUM, "proof");
-const l2logs = createPublicClient({ transport: http(ARBITRUM.publicRPC) }); // 10M-block getLogs
-
-async function retry<T>(f: () => Promise<T>): Promise<T> {
-	for (let i = 1; ; i++) {
-		try {
-			return await f();
-		} catch (err) {
-			if (i === 5) throw err;
-			await new Promise((r) => setTimeout(r, 1000 * i));
-		}
-	}
-}
+const l2logs = createClient(ARBITRUM, "logs"); // the wide-logs endpoint first: 10M-block getLogs
+// Infura sometimes answers eth_getLogs with nothing: ask again
+const AGAIN = { attempts: 5, delayMs: 1000 };
 
 const created = getAbiItem({ abi: BOLD_ROLLUP_ABI, name: "AssertionCreated" });
 async function assertion(hash: Hex) {
@@ -45,14 +35,16 @@ async function assertion(hash: Hex) {
 		functionName: "getAssertion",
 		args: [hash],
 	});
-	const [log] = await retry(() =>
-		l1.getLogs({
-			address: ROLLUP,
-			event: created,
-			args: { assertionHash: hash },
-			fromBlock: node.createdAtBlock,
-			toBlock: node.createdAtBlock,
-		}),
+	const [log] = await retry(
+		() =>
+			l1.getLogs({
+				address: ROLLUP,
+				event: created,
+				args: { assertionHash: hash },
+				fromBlock: node.createdAtBlock,
+				toBlock: node.createdAtBlock,
+			}),
+		AGAIN,
 	);
 	const { parentAssertionHash, assertion, afterInboxBatchAcc } = log.args;
 	const afterState = assertion!.afterState;
@@ -83,14 +75,16 @@ async function assertion(hash: Hex) {
 const latest = await l1.readContract({ address: ROLLUP, abi: BOLD_ROLLUP_ABI, functionName: "latestConfirmed" });
 const confirmed = await assertion(latest);
 // its child (pending: confirmation takes ~6.4 days)
-const [childLog] = await retry(() =>
-	l1.getLogs({
-		address: ROLLUP,
-		event: created,
-		args: { parentAssertionHash: latest },
-		fromBlock: BigInt(confirmed.node.firstChildBlock),
-		toBlock: BigInt(confirmed.node.firstChildBlock),
-	}),
+const [childLog] = await retry(
+	() =>
+		l1.getLogs({
+			address: ROLLUP,
+			event: created,
+			args: { parentAssertionHash: latest },
+			fromBlock: BigInt(confirmed.node.firstChildBlock),
+			toBlock: BigInt(confirmed.node.firstChildBlock),
+		}),
+	AGAIN,
 );
 const child = await assertion(childLog.args.assertionHash!);
 

@@ -3,12 +3,15 @@ import {
 	blocksAtTimestamp,
 	type Change,
 	type Deployment,
+	errorLine,
 	type InboxDeployment,
+	isRateLimited,
 	L2_TO_L1_MESSAGE_PASSER,
 	type LineaPathProof,
 	type OPDeployment,
 	REGISTRAR_ABI,
 	type RpcBlockHeader,
+	retry,
 	type ScrollDeployment,
 	toLog,
 } from "@primary-name-gateway/shared";
@@ -73,16 +76,6 @@ const OWNERSHIP_TRANSFERRED = getAbiItem({ abi: REGISTRAR_ABI, name: "OwnershipT
 // logs per block, so each range is sized from the last one's density.
 const TARGET_LOGS = 5000;
 
-// A rate limit (HTTP 429, Infura's "Too Many Requests"), or viem choking on a reply without a result
-// (a throttled provider's answer): the same range again later, not a smaller one.
-export function isRateLimited(err: unknown): boolean {
-	if (err instanceof TypeError) return true;
-	for (let e = err as { status?: number; message?: string; cause?: unknown } | undefined; e; e = e.cause as typeof e) {
-		if (e.status === 429 || /too many requests|rate limit/i.test(e.message ?? "")) return true;
-	}
-	return false;
-}
-
 export class RPCChangeReader implements ChangeReader {
 	private logStep: number;
 	private maxLogStep: number;
@@ -104,17 +97,30 @@ export class RPCChangeReader implements ChangeReader {
 	async getChanges(fromBlock: number, toBlock: number) {
 		const events =
 			this.deployment.layout.ownerSlot === undefined ? [NAME_CHANGED] : [NAME_CHANGED, OWNERSHIP_TRANSFERRED];
-		for (let waits = 0; ; ) {
+		for (;;) {
 			const end = Math.min(toBlock, fromBlock + this.logStep - 1);
 			const t0 = Date.now();
 			try {
-				const logs = await this.logsClient.getLogs({
-					address: this.registrar,
-					events,
-					fromBlock: BigInt(fromBlock),
-					toBlock: BigInt(end),
-					strict: true,
-				});
+				// a rate limit: the same range again after a wait, not a smaller one
+				const logs = await retry(
+					() =>
+						this.logsClient.getLogs({
+							address: this.registrar,
+							events,
+							fromBlock: BigInt(fromBlock),
+							toBlock: BigInt(end),
+							strict: true,
+						}),
+					{
+						attempts: 6,
+						delayMs: this.rateLimitWaitMs,
+						when: isRateLimited,
+						onRetry: (_, ms) =>
+							toLog(this.log).warn(
+								`getLogs rate limited: retrying the same ${end - fromBlock + 1} blocks in ${ms / 1000}s`,
+							),
+					},
+				);
 				logs.sort((a, b) => Number(a.blockNumber - b.blockNumber) || a.logIndex - b.logIndex);
 				const changes = logs.map((log): RegistrarChange => {
 					const at = { block: Number(log.blockNumber), logIndex: log.logIndex };
@@ -130,15 +136,7 @@ export class RPCChangeReader implements ChangeReader {
 				this.logStep = Math.max(1, Math.min(this.maxLogStep, 2 * this.logStep, fit));
 				return { changes, toBlock: end };
 			} catch (err) {
-				if (isRateLimited(err)) {
-					if (waits === 5) throw err;
-					const ms = this.rateLimitWaitMs * 2 ** waits++;
-					toLog(this.log).warn(
-						`getLogs rate limited: retrying the same ${end - fromBlock + 1} blocks in ${ms / 1000}s`,
-					);
-					await new Promise((resolve) => setTimeout(resolve, ms));
-					continue;
-				}
+				if (isRateLimited(err)) throw err; // it didn't let up: the tick retries
 				// range too large or too many results (providers cap results, eg. drpc at 20000): shrink and retry.
 				// By 8: a refusal is slow, and a jump into a dense stretch can be 1000x; the next success resizes.
 				if (this.logStep <= 1) throw err;
@@ -146,9 +144,7 @@ export class RPCChangeReader implements ChangeReader {
 				const limit = /limit of (\d+)|only (\d+) are allowed/.exec(String(err instanceof Error ? err.message : err));
 				if (limit) this.maxLogStep = Math.max(1, Math.min(this.maxLogStep, Number(limit[1] ?? limit[2])));
 				this.logStep = Math.max(1, Math.min(this.logStep >> 3, this.maxLogStep));
-				const why = String(err instanceof Error ? err.message : err)
-					.split("\n")[0]
-					.replace(/https?:\/\/\S+/g, "<rpc>");
+				const why = errorLine(err);
 				const sec = Math.round((Date.now() - t0) / 1000);
 				toLog(this.log).warn(
 					`getLogs over ${end - fromBlock + 1} blocks failed after ${sec}s (${why}): step = ${this.logStep}`,
@@ -266,16 +262,7 @@ export class RPCInboxReader extends RPCChangeReader implements InboxL2Reader {
 }
 
 // Some providers (Infura, public RPCs) answer eth_getBlockByNumber with null now and then, for a block
-// that exists: viem's BlockNotFoundError. Ask again before failing.
-const NOT_FOUND_ATTEMPTS = 4; // in all, waiting 0.5 s, 1 s, then 1.5 s between them
-
-export async function retryNotFound<T>(get: () => Promise<T>): Promise<T> {
-	for (let attempt = 1; ; attempt++) {
-		try {
-			return await get();
-		} catch (err) {
-			if (!(err instanceof BlockNotFoundError) || attempt === NOT_FOUND_ATTEMPTS) throw err;
-			await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
-		}
-	}
+// that exists: viem's BlockNotFoundError. Ask again before failing (4 attempts over 3.5 s).
+export function retryNotFound<T>(get: () => Promise<T>): Promise<T> {
+	return retry(get, { attempts: 4, delayMs: 500, when: (err) => err instanceof BlockNotFoundError });
 }
