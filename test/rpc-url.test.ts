@@ -87,7 +87,8 @@ test("every provider in order: explicit lists, then keys by purpose, then the pu
 });
 
 // a JSON-RPC server answering eth_blockNumber, or failing as told (`failFirst`: only its first calls)
-function server(fail?: "503" | "403" | "rpc error" | "chain not allowed", failFirst = Infinity) {
+type Failure = "503" | "403" | "rpc error" | "chain not allowed" | "internal error" | "proof window";
+function server(fail?: Failure, failFirst = Infinity) {
 	let calls = 0;
 	const s = Bun.serve({
 		port: 0,
@@ -101,7 +102,15 @@ function server(fail?: "503" | "403" | "rpc error" | "chain not allowed", failFi
 					? { jsonrpc: "2.0", id, error: { code: -32000, message: "missing trie node" } }
 					: fail === "chain not allowed"
 						? { jsonrpc: "2.0", id, error: { code: 34, message: "Chain not allowed for this key" } }
-						: { jsonrpc: "2.0", id, result: "0x2a" };
+						: fail === "internal error"
+							? { jsonrpc: "2.0", id, error: { code: -32000, message: "Internal error" } }
+							: fail === "proof window"
+								? {
+										jsonrpc: "2.0",
+										id,
+										error: { code: -32602, message: "distance to target block exceeds maximum proof window" },
+									}
+								: { jsonrpc: "2.0", id, result: "0x2a" };
 			return Response.json(Array.isArray(body) ? body.map(answer) : answer(body));
 		},
 	});
@@ -197,5 +206,22 @@ test("createClient: logs never retries eth_getLogs (the reader shrinks the range
 		}
 	} finally {
 		flaky.stop();
+	}
+});
+
+test("createClient: a provider's internal error, or a limit of its own, fails over", async () => {
+	// Alchemy, 2026-12-07: Optimism proofs failed with -32000 "Internal error" (drpc served them), and Base
+	// proofs near the head with "distance to target block exceeds maximum proof window"
+	for (const failure of ["internal error", "proof window"] as const) {
+		const broken = server(failure);
+		const up = server();
+		process.env.RPC_URL_999 = `${broken.url},${up.url}`;
+		try {
+			expect(await createClient(local, "proof", () => {}).getBlockNumber({ cacheTime: 0 })).toBe(42n);
+			expect(up.calls()).toBe(1);
+		} finally {
+			broken.stop();
+			up.stop();
+		}
 	}
 });

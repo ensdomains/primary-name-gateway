@@ -116,7 +116,7 @@ Indexer (`bun run indexer:<chain>`, or `bun run indexer` with `INDEXER_CHAIN`):
 | `INDEXER_LOOKBACK_SEC` | game finality + 1 day | Optimism / Base: how far back the first start looks |
 | `INDEXER_MIN_FINAL_AGE_SEC` | game finality − 1 day | Optimism / Base: start checking validity at this age (with `INDEXER_MIN_AGE_SEC`, at that age instead) |
 | `INDEXER_MIN_AGE_SEC` | `0` | Optimism / Base: accept unchallenged games this old; must equal the verifier's `minAgeSec` ([optimism.md](chains/optimism.md#early-acceptance-minagesec)). Changing it re-checks the valid games. |
-| `INDEXER_LOOKBACK_L1_BLOCKS` | `3600` | Linea: L1 blocks to scan on first start. Arbitrum: the same, default the confirm period and a day (about 53,000) |
+| `INDEXER_LOOKBACK_L1_BLOCKS` | `3600` | Linea: L1 blocks to scan on first start and after downtime. Arbitrum: the same, default the confirm period and a day (about 53,000) |
 | `INDEXER_MIN_AGE_L1_BLOCKS` | `0` | Arbitrum: accept unchallenged assertions this many L1 blocks old; must equal the verifier's `minAgeL1Blocks` ([arbitrum.md](chains/arbitrum.md)). Changing it re-checks the valid assertions. |
 | `INDEXER_INBOX_INTERVAL_SEC` | `600` | inbox: at most one commit per this much L1 time |
 | `INDEXER_INBOX_SCAN_BLOCKS` | `64` | inbox: L1 blocks to look back for a channel start whose parent is final |

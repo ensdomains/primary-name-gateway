@@ -431,13 +431,8 @@ export function createClient(
 	return createPublicClient({ transport });
 }
 
-// 6 attempts over 15.5 s: a transient failure, or an internal error (-32603), which viem retried too
-// and some providers answer now and then
-const CLIENT_RETRY = {
-	attempts: 6,
-	delayMs: 500,
-	when: (err: unknown) => isTransient(err) || (err as { code?: unknown }).code === -32603,
-};
+// 6 attempts over 15.5 s
+const CLIENT_RETRY = { attempts: 6, delayMs: 500, when: isTransient };
 
 const failOver = (err: unknown) => isTransient(err) || isRefusedByProvider(err);
 

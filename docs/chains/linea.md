@@ -75,7 +75,7 @@ The trie is mutable, so the indexer logs its rows per L2 block in a `RowLog` ([t
 
 ## Operating
 
-- `INDEXER_LOOKBACK_L1_BLOCKS` (default 3600, ~12h): how far back the first start scans. Older finalizations can't be proven anyway.
+- `INDEXER_LOOKBACK_L1_BLOCKS` (default 3600, ~12h): how far back the first start, or a restart after longer downtime, scans. Older finalizations can't be proven anyway.
 - Any provider that supports `linea_getProof` works for proofs; drpc, Alchemy and the public RPC all do.
 - `bun run fixture:linea` refreshes the mainnet fixture used by the forge tests.
 
