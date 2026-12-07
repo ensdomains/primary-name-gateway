@@ -38,8 +38,8 @@ export type LineaSourceConfig = {
 	deployment: LineaDeployment;
 	l1: PublicClient;
 	l2: LineaL2Reader;
-	// on first start, scan finalizations this many L1 blocks back. Shomei only serves
-	// linea_getProof for the last ~day of finalizations, so older ones can't be indexed anyway.
+	// on first start, and after downtime, scan finalizations this many L1 blocks back. Shomei only
+	// serves linea_getProof for the last ~day of finalizations, so older ones can't be indexed anyway.
 	lookbackBlocks: number;
 	maxAttempts: number; // give up on a finalization after this many failures (transient ones aside: Attempts)
 	transientRetrySec?: number; // default TRANSIENT_RETRY_SEC
@@ -63,10 +63,12 @@ export class LineaCommitSource implements CommitSource {
 		const { db } = indexer;
 		const head = Number((await l1.getBlock({ blockTag })).number);
 		let from = Number(db.getState("nextL1Block") ?? -1);
-		if (from < 0) {
+		// on first start, and after downtime: older finalizations can't be proven (each would fail
+		// maxAttempts times first, a few minutes apiece)
+		if (from < Math.max(0, head - lookbackBlocks)) {
 			from = Math.max(0, head - lookbackBlocks);
 			db.setState("nextL1Block", from);
-			indexer.log(`starting at L1 block ${from}`);
+			indexer.log(`starting at L1 block ${from} (${lookbackBlocks} blocks of finalizations)`);
 		}
 		while (from <= head) {
 			const to = Math.min(head, from + this.logStep - 1);

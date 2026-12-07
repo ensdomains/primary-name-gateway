@@ -2,7 +2,9 @@
 
 import { describe, expect, test } from "bun:test";
 import { LineaStorage } from "@ensdomains/merkle-builder";
+import { LineaCommitSource, type RegistrarIndexer } from "@primary-name-gateway/registrar-indexer";
 import {
+	LINEA_MAINNET,
 	type LineaPathProof,
 	LineaStorageTrie,
 	lineaAccountKey,
@@ -13,7 +15,7 @@ import {
 	type RowFloor,
 	type TrieRow,
 } from "@primary-name-gateway/shared";
-import { bytesToHex, type Hex, hexToBytes } from "viem";
+import { bytesToHex, type Hex, hexToBytes, type PublicClient } from "viem";
 import FIXTURE from "../packages/contracts/test/fixtures/linea.json" with { type: "json" };
 
 function rng(seed: number) {
@@ -119,5 +121,42 @@ describe("linea mainnet fixture", () => {
 		expect(lineaMultiProofRoot(lineaMultiProofFromPath(account))).toBe(FIXTURE.stateRoot as Hex);
 		const storageRoot = bytesToHex(hexToBytes(account.proof.value).subarray(64, 96));
 		expect(lineaMultiProofRoot(lineaMultiProofFromPath(FIXTURE.short.proof as LineaPathProof))).toBe(storageRoot);
+	});
+});
+
+describe("linea commit source", () => {
+	// a source over an L1 at `head` with no finalizations: where does its scan start?
+	async function scanFrom(cursor: number | undefined, head: number) {
+		const state = new Map<string, string>(cursor === undefined ? [] : [["nextL1Block", String(cursor)]]);
+		const ranges: bigint[] = [];
+		const l1 = {
+			getBlock: async () => ({ number: BigInt(head) }),
+			getLogs: async ({ fromBlock }: { fromBlock: bigint }) => {
+				ranges.push(fromBlock);
+				return [];
+			},
+		} as unknown as PublicClient;
+		const log = Object.assign(() => {}, { warn() {}, error() {}, ok() {} });
+		const indexer = {
+			db: { getState: (k: string) => state.get(k), setState: (k: string, v: unknown) => state.set(k, String(v)) },
+			log,
+		} as unknown as RegistrarIndexer;
+		const source = new LineaCommitSource({
+			deployment: LINEA_MAINNET,
+			l1,
+			l2: {} as never,
+			lookbackBlocks: 3600,
+			maxAttempts: 5,
+		});
+		await source.tick(indexer);
+		return ranges[0];
+	}
+
+	test("starts lookbackBlocks back on first start, and after downtime", async () => {
+		expect(await scanFrom(undefined, 100_000)).toBe(96_400n);
+		// stopped for two weeks: its finalizations can't be proven any more
+		expect(await scanFrom(0, 100_000)).toBe(96_400n);
+		// a short restart resumes where it was
+		expect(await scanFrom(99_000, 100_000)).toBe(99_000n);
 	});
 });

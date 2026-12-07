@@ -3,9 +3,25 @@
 
 import { expect, test } from "bun:test";
 import { Attempts, isTransient, TransientError } from "@primary-name-gateway/registrar-indexer";
-import { HttpRequestError, RpcRequestError, TimeoutError } from "viem";
+import { HttpRequestError, InvalidInputRpcError, RpcRequestError, TimeoutError } from "viem";
 
 const url = "https://rpc.example";
+
+test("transient: a provider's internal error, whatever its code", () => {
+	// Alchemy (Optimism, 2026-12-07): -32000 "Internal error", which viem reports as invalid input
+	const alchemy = new RpcRequestError({ body: {}, url, error: { code: -32000, message: "Internal error" } });
+	expect(isTransient(new InvalidInputRpcError(alchemy))).toBeTrue();
+	expect(isTransient(new RpcRequestError({ body: {}, url, error: { code: -32603, message: "oops" } }))).toBeTrue();
+	expect(
+		isTransient(
+			new RpcRequestError({
+				body: {},
+				url,
+				error: { code: -32001, message: "Unable to complete request at this time." },
+			}),
+		),
+	).toBeTrue();
+});
 
 test("transient: the network, timeouts, 5xx, rate limits", () => {
 	expect(isTransient(new HttpRequestError({ url, status: 503 }))).toBeTrue();
