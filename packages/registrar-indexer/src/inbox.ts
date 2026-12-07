@@ -94,7 +94,7 @@ export async function spanBatchParent(
 // in 6.4 minute epochs), so the scan passes it over for the newest batch whose parent is. Commits are valid when found (the verifier trusts the batcher) until
 // they're too old for the verifier, or the batcher is replaced.
 export class InboxCommitSource implements CommitSource {
-	private readonly attempts: Attempts;
+	readonly attempts: Attempts;
 	private beaconGenesis: bigint | undefined;
 
 	constructor(readonly config: InboxSourceConfig) {

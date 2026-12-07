@@ -74,6 +74,7 @@ const STORE_FORMAT = "chunks-4";
 export class RegistrarGateway {
 	readonly stats: GatewayStats = { snapshots: 0, patches: 0, rows: 0 };
 	lastSync: SyncResult | undefined;
+	lastOkSync: number | undefined; // when a sync last succeeded (unix seconds)
 	indexerURL: string | undefined; // the indexer the last sync used
 	private waiting = false; // the indexer had no valid commit at the last sync
 
@@ -116,6 +117,7 @@ export class RegistrarGateway {
 		try {
 			await this.syncOnce();
 			this.lastSync = { at: Math.floor(Date.now() / 1000), ms: Date.now() - t0, indexerURL: this.indexerURL };
+			this.lastOkSync = this.lastSync.at;
 		} catch (err) {
 			const error = err instanceof Error ? err.message.split("\n")[0] : String(err);
 			this.lastSync = { at: Math.floor(Date.now() / 1000), ms: Date.now() - t0, indexerURL: this.indexerURL, error };

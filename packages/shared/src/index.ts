@@ -3,6 +3,7 @@ export * from "./brotli.js";
 export * from "./chains.js";
 export * from "./errors.js";
 export * from "./header.js";
+export * from "./health.js";
 export * from "./linea.js";
 export * from "./log.js";
 export * from "./op.js";

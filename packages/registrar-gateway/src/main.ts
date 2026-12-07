@@ -49,11 +49,16 @@ process.once("SIGTERM", stop);
 
 // listening first: /status answers during the first sync, and CCIP-Read / JSON-RPC say there's no commit
 // yet until one is held
-const server = Bun.serve({ port, fetch: createGatewayHandler(gateway, { log: true }) });
+const health = {
+	maxCommitAgeSec: env.GATEWAY_HEALTH_MAX_COMMIT_AGE_SEC ? Number(env.GATEWAY_HEALTH_MAX_COMMIT_AGE_SEC) : undefined,
+	maxSyncAgeSec: env.GATEWAY_HEALTH_MAX_SYNC_AGE_SEC ? Number(env.GATEWAY_HEALTH_MAX_SYNC_AGE_SEC) : undefined,
+};
+const server = Bun.serve({ port, fetch: createGatewayHandler(gateway, { log: true, health }) });
 log("listening:");
 log(`  CCIP-Read  ${server.url}`);
 log(`  JSON-RPC   ${server.url}rpc`);
 log(`  status     ${server.url}status`);
+log(`  health     ${server.url}health`);
 log(
 	`syncing from the indexer at ${indexerURLs[0]}${indexerURLs.length > 1 ? ` (backups: ${indexerURLs.slice(1).join(", ")})` : ""}, every ${pollMs / 1000}s`,
 );

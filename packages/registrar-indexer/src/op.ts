@@ -50,7 +50,7 @@ type GameResult = "done" | "deferred" | "retry";
 // Reorgs: games are discovered from finalized L1 state, and a game whose L2 block isn't finalized
 // yet is deferred (anyone can create a game for any block), so nothing the indexer stores can reorg.
 export class OPCommitSource implements CommitSource {
-	private readonly attempts: Attempts;
+	readonly attempts: Attempts;
 	private factory: Address | undefined;
 	private resumed = false;
 

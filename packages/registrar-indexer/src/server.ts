@@ -1,4 +1,10 @@
-import { type CommitStatus, ROW_FORMAT_LINEA, ROW_FORMAT_MPT, type SnapshotPage } from "@primary-name-gateway/shared";
+import {
+	type CommitStatus,
+	healthResponse,
+	ROW_FORMAT_LINEA,
+	ROW_FORMAT_MPT,
+	type SnapshotPage,
+} from "@primary-name-gateway/shared";
 import type { IndexerDB } from "./db.js";
 import type { RegistrarIndexer } from "./indexer.js";
 
@@ -7,6 +13,7 @@ const MAX_ROWS = 50000;
 const STATUSES = new Set<string>(["pending", "valid", "invalid"]);
 
 // GET /status (chain ids, commit kind, block time, sync position, commit counts)
+// GET /health                                200, or 503 with the problems (RegistrarIndexer.health)
 // GET /commits?status=valid&limit=2        newest first
 // GET /commits/:id
 // GET /changes?after=0&until=N&limit=M       registrar events, ordered, (after, until]
@@ -25,6 +32,7 @@ export function serveIndexer(indexer: RegistrarIndexer, db: IndexerDB, port: num
 		port,
 		routes: {
 			"/status": (req) => json(req, indexer.status()),
+			"/health": () => healthResponse(indexer.health()),
 			"/commits": (req) => {
 				const q = new URL(req.url).searchParams;
 				const status = q.get("status") ?? undefined;

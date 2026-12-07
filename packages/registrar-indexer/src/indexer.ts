@@ -1,11 +1,18 @@
 import {
+	ago,
 	type Change,
 	type Commit,
 	type CommitKind,
 	type Deployment,
+	errorLine,
+	type Health,
+	health,
 	type IndexerStatus,
 	isTransient,
 	type Log,
+	MAX_COMMIT_AGE_SEC,
+	nowSec,
+	staleCommit,
 	type TrieRow,
 	toLog,
 } from "@primary-name-gateway/shared";
@@ -24,6 +31,7 @@ export { isTransient, TransientError } from "@primary-name-gateway/shared";
 export interface CommitSource {
 	tick(indexer: RegistrarIndexer): Promise<void>;
 	status?(): Partial<IndexerStatus>; // settings a verifier must match (OP: minAgeSec, Arbitrum: minAgeL1Blocks)
+	readonly attempts?: Attempts; // the commits failing now (/health)
 }
 
 // the commit's L2 block isn't final yet: try again later (not a failure)
@@ -41,7 +49,13 @@ export type IndexerConfig = {
 	retainValid?: number; // keep tries of this many recent valid commits for /patch (default 24)
 	catchUpBlocks?: number; // catch up to this many blocks below the L2's finalized head (default 10,000)
 	log?: Log | ((...args: unknown[]) => void);
+	maxCommitAgeSec?: number; // /health: no new valid commit for this long is a problem (default MAX_COMMIT_AGE_SEC)
 };
+
+// /health: a commit failing for longer than this is a problem (before: a warning)
+const FAILING_PROBLEM_SEC = 30 * 60;
+// /health: this many failed ticks in a row are a problem
+const FAILED_TICKS_PROBLEM = 3;
 
 // Replays the L2 registrar's events into its storage trie and keeps the tries of recent commits.
 //
@@ -51,6 +65,9 @@ export class RegistrarIndexer {
 	syncedBlock: number;
 	changeSeq = 0;
 	syncingTo?: number; // the L2 block a sync in progress is headed for
+	readonly startedAt = nowSec();
+	private failedTicks = 0; // in a row
+	private tickError?: string;
 
 	constructor(readonly config: IndexerConfig) {
 		const { db, deployment } = config;
@@ -148,11 +165,48 @@ export class RegistrarIndexer {
 	}
 
 	async tick() {
-		this.keepTries(); // first: it needs no RPC
-		await this.catchUp();
-		await this.config.source.tick(this);
-		this.keepTries();
-		this.trie.retain(new Set(this.retainedCommits().map((c) => c.id)));
+		try {
+			this.keepTries(); // first: it needs no RPC
+			await this.catchUp();
+			await this.config.source.tick(this);
+			this.keepTries();
+			this.trie.retain(new Set(this.retainedCommits().map((c) => c.id)));
+			this.failedTicks = 0;
+		} catch (err) {
+			this.failedTicks++;
+			this.tickError = errorLine(err);
+			throw err;
+		}
+	}
+
+	// GET /health: problems are a new valid commit overdue, ticks failing, a commit failing for long;
+	// warnings are commits failing for less, and commits skipped in the last day
+	health(now = nowSec()): Health {
+		const { db, deployment, source } = this.config;
+		const name = commitName(deployment.kind);
+		const problems: string[] = [];
+		const warnings: string[] = [];
+		const [latest] = db.getCommits("valid", 1);
+		const maxAge = this.config.maxCommitAgeSec ?? MAX_COMMIT_AGE_SEC[deployment.kind];
+		const stale = staleCommit(latest?.validAt, this.startedAt, maxAge, now);
+		if (stale) problems.push(stale);
+		if (this.failedTicks >= FAILED_TICKS_PROBLEM) {
+			problems.push(`the last ${this.failedTicks} ticks failed: ${this.tickError}`);
+		}
+		const done = (id: number) => !!db.getCommit(id) || db.isSkipped(id);
+		for (const f of source.attempts?.failing(done) ?? []) {
+			const counted = f.counted ? `, ${f.counted} of ${source.attempts?.maxAttempts} attempts used` : "";
+			const line = `${name} ${f.id} failing for ${ago(now - f.since)}${counted}: ${f.error}`;
+			(now - f.since > FAILING_PROBLEM_SEC ? problems : warnings).push(line);
+		}
+		const skipped = db.skippedSince(now - 86400);
+		if (skipped.length) {
+			const [newest] = skipped;
+			warnings.push(
+				`${skipped.length} ${skipped.length > 1 ? (name.endsWith("h") ? `${name}es` : `${name}s`) : name} skipped in the last 24 h (newest: ${newest.id}: ${newest.reason})`,
+			);
+		}
+		return health(problems, warnings);
 	}
 
 	// rows of a retained commit (paged), or undefined
@@ -262,7 +316,7 @@ export function commitName(kind: CommitKind): string {
 // while the commit has been failing for less than transientRetrySec: past that it does, so an error
 // mistaken for transient can't hold a source back forever.
 export class Attempts {
-	private readonly failing = new Map<number, { counted: number; since: number }>();
+	private readonly failures = new Map<number, { counted: number; since: number; error: string }>();
 
 	constructor(
 		readonly maxAttempts: number,
@@ -270,11 +324,22 @@ export class Attempts {
 	) {}
 
 	fail(id: number, err: unknown, now = Date.now()): { skip: boolean; counted: number; transient: boolean } {
-		const f = this.failing.get(id) ?? { counted: 0, since: now };
+		const f = this.failures.get(id) ?? { counted: 0, since: now, error: "" };
 		const transient = isTransient(err) && now - f.since < this.transientRetrySec * 1000;
 		if (!transient) f.counted++;
-		this.failing.set(id, f);
+		f.error = errorLine(err);
+		this.failures.set(id, f);
 		return { skip: f.counted >= this.maxAttempts, counted: f.counted, transient };
+	}
+
+	// the commits still failing (since: unix seconds), forgetting those that are `done` (stored or skipped)
+	failing(done: (id: number) => boolean): { id: number; since: number; counted: number; error: string }[] {
+		const out = [];
+		for (const [id, f] of this.failures) {
+			if (done(id)) this.failures.delete(id);
+			else out.push({ id, since: Math.floor(f.since / 1000), counted: f.counted, error: f.error });
+		}
+		return out;
 	}
 
 	// how a failure is reported while retrying

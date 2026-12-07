@@ -127,6 +127,7 @@ Indexer (`bun run indexer:<chain>`, or `bun run indexer` with `INDEXER_CHAIN`):
 | `KZG_TRUSTED_SETUP` | `data/kzg/trusted_setup.txt` | inbox: downloaded there if missing |
 | `INDEXER_FLUSH_CHANGES` | `50000` | All but Linea: changes applied in memory before the trie rows are written ([optimism.md](chains/optimism.md#trie-rows)) |
 | `INDEXER_CACHE_MB` | `64` | SQLite page cache |
+| `INDEXER_HEALTH_MAX_COMMIT_AGE_SEC` | per kind | `/health`: no new valid commit for this long is a problem (default 4 h for OP Stack and Arbitrum, 2 h inbox, 6 h Scroll, 12 h Linea: [health.md](health.md)) |
 | `NO_COLOR` / `FORCE_COLOR` | | log colors (indexer, gateway and `bun run prove`): on a terminal by default |
 
 Gateway (`bun run gateway:<chain>`, or `bun run gateway`). It uses no RPC: everything comes from its indexer, the deployment included (its `/status`: the name, commit kind, chain ids, registrar and layout).
@@ -137,6 +138,8 @@ Gateway (`bun run gateway:<chain>`, or `bun run gateway`). It uses no RPC: every
 | `GATEWAY_PORT` | `8200` | the `:optimism` / `:linea` / `:base` / `:base-inbox` / `:arbitrum` / `:celo` / `:scroll` / `:robinhood` scripts use 8200 / 8201 / 8202 / 8203 / 8204 / 8205 / 8207 / 8208 |
 | `GATEWAY_DB` | `data/gateway-<port>.sqlite` | a cache, safe to delete: it survives restarts so a restart patches instead of loading a snapshot (Base's is about 100 pages). It records the deployment its rows are from and starts over when the indexer serves another one. Named by port, so gateways side by side never share one; `:memory:` works too (Base's rows are about half a GB) |
 | `GATEWAY_KEEP_COMMITS` | `2` | valid commits held: the newest, and fallbacks while `GATEWAY_SERVE_DELAY_SEC` runs |
+| `GATEWAY_HEALTH_MAX_COMMIT_AGE_SEC` | per kind | `/health`: serving a commit that became valid longer ago than this is a problem (as the indexer's) |
+| `GATEWAY_HEALTH_MAX_SYNC_AGE_SEC` | `600` | `/health`: no successful sync for this long is a problem |
 | `GATEWAY_SERVE_DELAY_SEC` | `0` | serve a commit only once it has been valid this long. The indexer judges validity on finalized L1 and validity only grows, so clients reading at latest are already past it; a few seconds only help clients reading at finalized |
 | `GATEWAY_POLL_MS` | `30000` | |
 

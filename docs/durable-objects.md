@@ -30,7 +30,7 @@ One object per served chain, for example named `base`, holds that chain's gatewa
 |---|---|
 | `NodeStore` (versioned trie rows) | `SqlNodeStore` over `ctx.storage.sql` |
 | `sync()` (poll the indexer, apply patches) | the `alarm()` handler, rescheduled every poll interval |
-| CCIP-Read requests (`proveName`), JSON-RPC at `/rpc` ([gateway-rpc.md](gateway-rpc.md)), and `/status` | the object's `fetch()`, served by `createGatewayHandler(gateway)` (no deployment to pass: `sync()` takes it from the indexer's `/status`; CCIP-Read through [`@adraffy/ezccip`](https://github.com/adraffy/ezccip.js)'s `createFetchHandler`) |
+| CCIP-Read requests (`proveName`), JSON-RPC at `/rpc` ([gateway-rpc.md](gateway-rpc.md)), `/status` and `/health` ([health.md](health.md)) | the object's `fetch()`, served by `createGatewayHandler(gateway)` (no deployment to pass: `sync()` takes it from the indexer's `/status`; CCIP-Read through [`@adraffy/ezccip`](https://github.com/adraffy/ezccip.js)'s `createFetchHandler`) |
 | gateway state (the deployment, held commits, the store's head, a snapshot in progress) | the `gateway_meta` table in the same SQLite database |
 | the indexer | a normal server; the object reaches it over HTTP (`indexerURLs`: a primary and backups) |
 

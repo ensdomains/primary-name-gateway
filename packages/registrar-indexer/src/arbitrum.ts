@@ -54,7 +54,7 @@ type Node = { secondChildBlock: bigint; status: number };
 // Assertions are read from finalized L1 only, and their L2 blocks must be at or below the L2's
 // finalized head (addCommit), so nothing stored can reorg.
 export class ArbitrumCommitSource implements CommitSource {
-	private readonly attempts: Attempts;
+	readonly attempts: Attempts;
 	private confirmPeriod: number | undefined;
 
 	constructor(readonly config: ArbitrumSourceConfig) {
