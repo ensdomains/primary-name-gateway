@@ -12,5 +12,6 @@
 		"noUncheckedIndexedAccess": false,
 		"allowImportingTsExtensions": false
 	},
-	"include": ["packages/*/src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
+	"include": ["packages/*/src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"],
+	"exclude": ["packages/gateway-worker"]
 }

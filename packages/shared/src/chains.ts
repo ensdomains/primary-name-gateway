@@ -344,7 +344,7 @@ export function rpcURLs(chain: ChainInfo, purpose: RPCPurpose = "default"): stri
 		if (!chain.publicRPC) throw new Error(`no public rpc for ${chain.name}`);
 		return [chain.publicRPC];
 	}
-	const env = process.env;
+	const env = processEnv();
 	const list = (v: string | undefined) =>
 		(v ?? "")
 			.split(",")
@@ -371,6 +371,11 @@ export function rpcURLs(chain: ChainInfo, purpose: RPCPurpose = "default"): stri
 	return [...new Set(urls)];
 }
 
+// the environment where there is one (bun, node, a Worker with nodejs_compat): shared stays runtime-agnostic
+function processEnv(): Record<string, string | undefined> {
+	return (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+}
+
 // the first provider for a purpose (rpcURLs)
 export function rpcURL(chain: ChainInfo, purpose: RPCPurpose = "default"): string {
 	return rpcURLs(chain, purpose)[0];
@@ -378,7 +383,7 @@ export function rpcURL(chain: ChainInfo, purpose: RPCPurpose = "default"): strin
 
 // BEACON_URL_<chainId> > public
 export function beaconURL(chain: L1ChainInfo): string {
-	const url = process.env[`BEACON_URL_${chain.id}`] ?? chain.publicBeacon;
+	const url = processEnv()[`BEACON_URL_${chain.id}`] ?? chain.publicBeacon;
 	if (!url) throw new Error(`no beacon API for ${chain.name}: set BEACON_URL_${chain.id}`);
 	return url;
 }

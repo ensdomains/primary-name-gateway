@@ -1,6 +1,6 @@
 # Running the gateway in a Durable Object
 
-The gateway library is written so it can run inside a Cloudflare Durable Object. That gives a CCIP-Read endpoint with no server to operate. The indexer stays a normal process. This page explains what a Durable Object is, how the gateway maps onto one, and the limits that matter. Nothing here is deployed yet; the code below is a sketch.
+The gateway library is written so it can run inside a Cloudflare Durable Object. That gives a CCIP-Read endpoint with no server to operate. The indexer stays a normal process. [`packages/gateway-worker`](../packages/gateway-worker) is that Worker: [Setup](#setup) runs it locally and deploys it. This page also explains what a Durable Object is, how the gateway maps onto one, and the limits that matter. It has run locally under `wrangler dev` for all five supported chains (2026-12-07); it hasn't been deployed to Cloudflare yet.
 
 Cloudflare facts below are from its docs as of 2026-11 (linked inline). Check the [limits](https://developers.cloudflare.com/durable-objects/platform/limits/) and [pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) pages for current numbers.
 
@@ -52,62 +52,68 @@ The design already makes the gateway a good fit:
 - **Steady-state syncs are cheap.** Apart from the first snapshot, a sync is two small requests (`/status` and `/commits`) and, when a commit arrives, a patch of tens to hundreds of rows. `SqlNodeStore.prune` is incremental: `put` records the paths it writes in `trie_dirty`, and a prune only looks at those. Only the first prune after a snapshot is a full pass. Even with one row per node (Base's 5M), a prune took under a millisecond after a patch and nothing when there's nothing new, where a full pass on every sync took about 1.6 s.
 - **`src/index.ts` is runtime-agnostic:** no bun or node imports. Bun-only code lives in `src/main.ts` and `src/sqlite.ts`.
 
-## Sketch
+## Setup
 
-A Worker routes requests to the chain's object, and the object syncs on an alarm. This is untested; it uses the APIs as Cloudflare documents them:
+[`packages/gateway-worker`](../packages/gateway-worker) is one Worker with one Durable Object per chain ([src/index.ts](../packages/gateway-worker/src/index.ts), [wrangler.jsonc](../packages/gateway-worker/wrangler.jsonc)):
 
-```ts
-import { DurableObject } from "cloudflare:workers";
-import { createGatewayHandler, RegistrarGateway, SqlNodeStore } from "@primary-name-gateway/registrar-gateway";
+| path | |
+|---|---|
+| `GET /` | the chains served: `{"chains": ["base", "scroll", ...]}` |
+| `/<chain>/` | that chain's gateway: CCIP-Read (the URL to give `L2ReverseResolver`), `/<chain>/status`, `/<chain>/health` ([health.md](health.md)), JSON-RPC at `/<chain>/rpc` |
 
-const POLL_MS = 30_000;
+The chains and their indexers come from one setting, `INDEXERS`: a JSON object from chain name to its indexer URLs, comma-separated in priority order (the rest are backups):
 
-export class Gateway extends DurableObject<Env> {
-	gateway: RegistrarGateway;
-	handler: (request: Request) => Promise<Response>;
-
-	constructor(ctx: DurableObjectState, env: Env) {
-		super(ctx, env);
-		const store = new SqlNodeStore({
-			exec: (query, ...params) => ctx.storage.sql.exec(query, ...params).toArray(),
-			transaction: (fn) => ctx.storage.transactionSync(fn),
-		});
-		this.gateway = new RegistrarGateway(store, {
-			indexerURLs: env.INDEXER_URL.split(","), // in priority order: the rest are backups
-			keepCommits: 2,
-			serveDelaySec: 0,
-			snapshotPageLimit: 10_000, // ~1.8 MB pages on Base, well inside a Worker's 128 MB
-			maxSnapshotPages: 100, // per alarm
-		});
-		this.handler = createGatewayHandler(this.gateway); // the deployment comes from the indexer
-		// start syncing on first use
-		ctx.blockConcurrencyWhile(async () => {
-			if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now());
-		});
-	}
-
-	fetch(request: Request) {
-		return this.handler(request);
-	}
-
-	async alarm() {
-		try {
-			await this.gateway.sync();
-		} catch (err) {
-			console.error("sync failed:", err); // retried at the next poll, not by the alarm's own retries
-		} finally {
-			// a snapshot in progress continues at once; otherwise poll
-			await this.ctx.storage.setAlarm(Date.now() + (this.gateway.snapshotting ? 0 : POLL_MS));
-		}
-	}
-}
-
-export default {
-	fetch: (request: Request, env: Env) => env.GATEWAY.getByName(env.CHAIN).fetch(request),
-};
+```json
+{"base": "https://indexer.example/base", "scroll": "https://indexer.example/scroll,https://backup.example/scroll"}
 ```
 
-Wrangler config (see [get started](https://developers.cloudflare.com/durable-objects/get-started/)): declare `Gateway` as a SQLite-backed Durable Object class, bind it as `GATEWAY`, and set `CHAIN` and `INDEXER_URL` as vars.
+Each chain's object is named after it. It syncs on an alarm, re-armed at once while a snapshot is loading and every `POLL_MS` (default 30 s) after that. **An object starts on its first request**: after a deploy, or after adding a chain, request `/<chain>/status` once (a health monitor polling `/<chain>/health` does this anyway). Removing a chain from `INDEXERS` stops its syncs; its storage stays.
+
+[Wrangler](https://developers.cloudflare.com/workers/wrangler/) (Cloudflare's CLI, a dev dependency of the package) runs it locally and deploys it. `wrangler.jsonc` declares the `Gateway` class as a SQLite-backed Durable Object bound as `GATEWAY`, `nodejs_compat`, a 5-minute CPU limit, and no Wrangler telemetry.
+
+### Run it locally
+
+No Cloudflare account needed: `wrangler dev` runs the Worker, its Durable Objects, their SQLite storage and alarms on your machine.
+
+1. Start the indexers of the chains you want, on their default ports: `bun run indexer:scroll` (optimism 8100, linea 8101, base 8102, arbitrum 8104, scroll 8107). The others' objects just fail to sync.
+2. `bun run gateway:worker`: the Worker on `http://localhost:8787`, with `INDEXERS` pointing at those ports (the `dev` script in the package's `package.json`). Storage persists in `packages/gateway-worker/.wrangler/state`; delete that folder to start over.
+3. `curl localhost:8787/scroll/status`: starts the object; a moment later it serves (Base: its first snapshot, about 40 s).
+4. `curl localhost:8787/scroll/health`, and prove a name through it on an L1 fork:
+
+   ```sh
+   bun run prove <address> scroll --gateway http://localhost:8787/scroll/
+   ```
+
+### Deploy
+
+1. **A Cloudflare account on Workers Paid.** The first snapshot of a chain takes seconds of CPU (Base: about 10 s, over several alarms), which needs the 5-minute `cpu_ms` limit in `wrangler.jsonc`; the Free plan's per-request CPU time is far below that ([limits](https://developers.cloudflare.com/workers/platform/limits/)).
+2. **Indexers reachable from Cloudflare over HTTPS.** The indexer has no authentication, so put it behind a reverse proxy (or a tunnel) that only passes the `GET` paths a gateway reads: `/status`, `/commits`, `/snapshot`, `/patch`. `INDEXERS` is a secret, so its URLs can carry a token for the proxy to check.
+3. Sign in and deploy, from `packages/gateway-worker`:
+
+   ```sh
+   bunx wrangler login
+   ```
+
+   ```sh
+   bun run deploy
+   ```
+
+   The Worker gets `https://primary-name-gateway.<your-subdomain>.workers.dev` (a custom domain can be added in the dashboard or with `routes` in `wrangler.jsonc`).
+4. Set the chains and their indexers (paste the JSON when asked); this redeploys the Worker with it:
+
+   ```sh
+   bunx wrangler secret put INDEXERS
+   ```
+
+5. Start each chain and wait for it to be healthy: `curl https://<worker>/base/status`, then `/base/health` until it answers 200.
+6. Give `L2ReverseResolver` (or the deployment script) `https://<worker>/<chain>/` as its gateway URL.
+7. Monitor `/<chain>/health` with an uptime monitor ([health.md](health.md)). Logs: `bunx wrangler tail`, or the dashboard (`observability` is on).
+
+To change the poll interval, add `"vars": { "POLL_MS": "60000" }` to `wrangler.jsonc`. Page sizes are in `src/index.ts` (`snapshotPageLimit`, `maxSnapshotPages`).
+
+### Checked locally (2026-12-07)
+
+Under `wrangler dev` (4.166.0), with the five indexers running locally: every chain's object synced and served, `/health` answered 200 for each, and `bun run prove` resolved a name through `/<chain>/` on an L1 fork for each chain. Base's first snapshot (69,905 rows) loaded over several alarms in about 40 s, and resumed from its stored cursor after the Worker reloaded partway through.
 
 ## Limits and costs
 
