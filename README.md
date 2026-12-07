@@ -70,7 +70,7 @@ The serving rules are the same on every chain: the gateway serves the newest val
 |---|---|
 | [`shared`](packages/shared) | Chain config and deployments, registrar layouts and events, row formats and provers for each trie kind ([trie.ts](packages/shared/src/trie.ts): Merkle-Patricia, [linea.ts](packages/shared/src/linea.ts): Linea), the indexer ↔ gateway JSON types, the batch inbox references ([brotli.ts](packages/shared/src/brotli.ts), [op-batch.ts](packages/shared/src/op-batch.ts)), Arbitrum assertions ([arbitrum.ts](packages/shared/src/arbitrum.ts)), and the services' log ([log.ts](packages/shared/src/log.ts)). |
 | [`registrar-indexer`](packages/registrar-indexer) | `RegistrarIndexer` (event replay, commits, tries of retained commits, kept as versioned rows in SQLite for OP Stack chains), a `CommitSource` per chain family (dispute games, Linea finalizations, batcher blobs, Arbitrum assertions), HTTP API. |
-| [`registrar-gateway`](packages/registrar-gateway) | `NodeStore`, `RegistrarGateway` (sync + `proveName`), `createGatewayHandler`: `GET /status`, JSON-RPC at `/rpc`, and CCIP-Read ([ezccip](https://github.com/adraffy/ezccip.js)) on every other path. The library (`src/index.ts`) is runtime-agnostic; `src/main.ts` is the bun server. |
+| [`registrar-gateway`](packages/registrar-gateway) | `NodeStore`, `RegistrarGateway` (sync + `proveName`), `createGatewayHandler`: `GET /status`, `GET /health` ([docs/health.md](docs/health.md)), JSON-RPC at `/rpc`, and CCIP-Read ([ezccip](https://github.com/adraffy/ezccip.js)) on every other path. The library (`src/index.ts`) is runtime-agnostic; `src/main.ts` is the bun server. |
 | [`contracts`](packages/contracts) | `L2ReverseResolver`, `IL2StorageVerifier`, and one verifier per chain family (`OPFaultVerifier`, `LineaVerifier`, `ArbitrumVerifier`, `ScrollVerifier`, `OPBatchInboxVerifier`), deployed per chain and shareable by other resolvers. |
 
 ## Gateway storage (`NodeStore`)
@@ -114,7 +114,7 @@ bun run indexer:robinhood   # :8108 (docs/chains/robinhood.md: needs an archive 
 bun run gateway:robinhood   # :8208
 ```
 
-Indexer API: `GET /status` (the deployment's name and commit kind, `l1ChainId`, `l2ChainId`, the registrar and its layout, L2 block time, `minAgeSec` / `minAgeL1Blocks`, sync position, commit counts, the newest valid commit), `/commits?status=valid&limit=2`, `/commits/:id`, `/snapshot?commit=ID&after=KEY`, `/patch?from=A&to=B`, `/changes?after=&until=`. `/snapshot` and `/patch` serve rows in the layout their `x-row-format` header names (OP Stack: [chunks](docs/chains/optimism.md#chunks)). Responses are JSON, gzipped when the client accepts it: a Base `/snapshot` page (50,000 nodes in about 700 chunks) is about 9 MB, or 3.9 MB gzipped.
+Indexer API: `GET /health` (200, or 503 with the problems: [docs/health.md](docs/health.md)), `GET /status` (the deployment's name and commit kind, `l1ChainId`, `l2ChainId`, the registrar and its layout, L2 block time, `minAgeSec` / `minAgeL1Blocks`, sync position, commit counts, the newest valid commit), `/commits?status=valid&limit=2`, `/commits/:id`, `/snapshot?commit=ID&after=KEY`, `/patch?from=A&to=B`, `/changes?after=&until=`. `/snapshot` and `/patch` serve rows in the layout their `x-row-format` header names (OP Stack: [chunks](docs/chains/optimism.md#chunks)). Responses are JSON, gzipped when the client accepts it: a Base `/snapshot` page (50,000 nodes in about 700 chunks) is about 9 MB, or 3.9 MB gzipped.
 
 Env: see [docs/rpc.md#environment](docs/rpc.md#environment).
 

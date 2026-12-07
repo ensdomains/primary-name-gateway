@@ -1,6 +1,6 @@
 # Gateway JSON-RPC and status
 
-The gateway's HTTP side ([index.ts](../packages/registrar-gateway/src/index.ts), `createGatewayHandler`): `GET /status`, JSON-RPC at `/rpc`, and CCIP-Read on every other path.
+The gateway's HTTP side ([index.ts](../packages/registrar-gateway/src/index.ts), `createGatewayHandler`): `GET /status`, `GET /health` ([health.md](health.md)), JSON-RPC at `/rpc`, and CCIP-Read on every other path.
 
 ## Status
 

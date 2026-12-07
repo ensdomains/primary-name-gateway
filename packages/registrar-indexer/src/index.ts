@@ -206,6 +206,7 @@ if (import.meta.main) {
 		db,
 		log,
 		catchUpBlocks: Number(env.INDEXER_CATCHUP_BLOCKS ?? 10_000),
+		maxCommitAgeSec: env.INDEXER_HEALTH_MAX_COMMIT_AGE_SEC ? Number(env.INDEXER_HEALTH_MAX_COMMIT_AGE_SEC) : undefined,
 		...createSource(deployment, log),
 	};
 	const indexer = new RegistrarIndexer(config);

@@ -36,7 +36,7 @@ export const SCROLL_CHAIN_ABI = parseAbi([
 // is, so the block whose stateRoot matches is found walking back from the L2's finalized head, which is
 // that block when the L2 node has seen the same finalization.
 export class ScrollCommitSource implements CommitSource {
-	private readonly attempts: Attempts;
+	readonly attempts: Attempts;
 
 	constructor(readonly config: ScrollSourceConfig) {
 		this.attempts = new Attempts(config.maxAttempts, config.transientRetrySec ?? TRANSIENT_RETRY_SEC);

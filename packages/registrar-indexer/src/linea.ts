@@ -50,7 +50,7 @@ export type LineaSourceConfig = {
 // Watches LineaRollup for finalizations (ZK proven, final once the L1 block is) and snapshots
 // the L2 registrar at each finalized L2 block: the commit is valid immediately.
 export class LineaCommitSource implements CommitSource {
-	private readonly attempts: Attempts;
+	readonly attempts: Attempts;
 	private logStep: number;
 
 	constructor(readonly config: LineaSourceConfig) {

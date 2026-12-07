@@ -48,8 +48,13 @@ export class IndexerDB {
 		)`);
 		this.db.run(`CREATE TABLE IF NOT EXISTS skipped (
 			id INTEGER PRIMARY KEY,
-			reason TEXT NOT NULL
+			reason TEXT NOT NULL,
+			at INTEGER
 		)`);
+		// when it was skipped (/health), added to existing databases: older skips have none
+		if (!this.db.query("SELECT 1 FROM pragma_table_info('skipped') WHERE name = 'at'").get()) {
+			this.db.run("ALTER TABLE skipped ADD COLUMN at INTEGER");
+		}
 	}
 	close() {
 		this.db.close();
@@ -183,8 +188,16 @@ export class IndexerDB {
 		return counts;
 	}
 
-	putSkipped(id: number, reason: string) {
-		this.db.run("REPLACE INTO skipped (id, reason) VALUES (?, ?)", [id, reason]);
+	putSkipped(id: number, reason: string, at = Math.floor(Date.now() / 1000)) {
+		this.db.run("REPLACE INTO skipped (id, reason, at) VALUES (?, ?, ?)", [id, reason, at]);
+	}
+	// skipped at or after `since` (unix seconds), newest first
+	skippedSince(since: number): { id: number; reason: string; at: number }[] {
+		return this.db
+			.query<{ id: number; reason: string; at: number }, [number]>(
+				"SELECT id, reason, at FROM skipped WHERE at >= ? ORDER BY at DESC, id DESC",
+			)
+			.all(since);
 	}
 	isSkipped(id: number): boolean {
 		return !!this.db.query("SELECT 1 FROM skipped WHERE id = ?").get(id);
