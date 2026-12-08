@@ -1,0 +1,18 @@
+// One Worker, one Durable Object per chain: docs/durable-objects.md#setup
+{
+	"$schema": "../../node_modules/wrangler/config-schema.json",
+	"name": "primary-name-gateway",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-20",
+	"compatibility_flags": ["nodejs_compat"],
+	"durable_objects": {
+		"bindings": [{ "name": "GATEWAY", "class_name": "Gateway" }]
+	},
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
+	// a first snapshot takes seconds of CPU (Base: ~10 s, over several alarms); the default is 30 s
+	"limits": { "cpu_ms": 300000 },
+	"observability": { "enabled": true },
+	"send_metrics": false // no Wrangler usage telemetry
+	// INDEXERS (which chains, and their indexers) is a secret in production (`wrangler secret put
+	// INDEXERS`) and `--var` in `bun run dev`: see docs/durable-objects.md#setup
+}

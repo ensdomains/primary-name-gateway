@@ -1,0 +1,19 @@
+{
+	"name": "@primary-name-gateway/gateway-worker",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"main": "src/index.ts",
+	"scripts": {
+		"dev": "wrangler dev --var 'INDEXERS:{\"optimism\":\"http://localhost:8100\",\"linea\":\"http://localhost:8101\",\"base\":\"http://localhost:8102\",\"arbitrum\":\"http://localhost:8104\",\"scroll\":\"http://localhost:8107\"}'",
+		"deploy": "wrangler deploy",
+		"types": "wrangler types",
+		"check": "tsc"
+	},
+	"dependencies": {
+		"@primary-name-gateway/registrar-gateway": "workspace:*"
+	},
+	"devDependencies": {
+		"wrangler": "4.166.0"
+	}
+}

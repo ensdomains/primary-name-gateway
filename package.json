@@ -5,10 +5,11 @@
 	"workspaces": [
 		"packages/shared",
 		"packages/registrar-indexer",
-		"packages/registrar-gateway"
+		"packages/registrar-gateway",
+		"packages/gateway-worker"
 	],
 	"scripts": {
-		"check": "tsc",
+		"check": "tsc && tsc -p packages/gateway-worker",
 		"indexer": "bun packages/registrar-indexer/src/index.ts",
 		"gateway": "bun packages/registrar-gateway/src/main.ts",
 		"forge": "cd packages/contracts && forge build",
@@ -37,6 +38,7 @@
 		"indexer:celo": "INDEXER_CHAIN=celo INDEXER_PORT=8105 bun packages/registrar-indexer/src/index.ts",
 		"gateway:celo": "GATEWAY_PORT=8205 INDEXER_URL=http://localhost:8105 bun packages/registrar-gateway/src/main.ts",
 		"indexer:scroll": "INDEXER_CHAIN=scroll INDEXER_PORT=8107 bun packages/registrar-indexer/src/index.ts",
+		"gateway:worker": "bun run --cwd packages/gateway-worker dev",
 		"gateway:scroll": "GATEWAY_PORT=8207 INDEXER_URL=http://localhost:8107 bun packages/registrar-gateway/src/main.ts",
 		"indexer:robinhood": "INDEXER_CHAIN=robinhood INDEXER_PORT=8108 bun packages/registrar-indexer/src/index.ts",
 		"gateway:robinhood": "GATEWAY_PORT=8208 INDEXER_URL=http://localhost:8108 bun packages/registrar-gateway/src/main.ts"

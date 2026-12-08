@@ -81,7 +81,7 @@ Rows are keyed by a string: a [chunk](docs/chains/optimism.md#chunks) key for OP
 |---|---|
 | `MemoryNodeStore` | tests, ephemeral |
 | `SqlNodeStore` + `bunSqliteAdapter(db)` | the bun server (`GATEWAY_DB`, default `data/gateway-<port>.sqlite`): a cache that survives restarts, and starts over when its indexer serves another deployment |
-| `SqlNodeStore` + a Durable Object adapter | a Cloudflare Durable Object per chain: `ctx.storage.sql` as the store, `sync()` on an alarm, requests through `createGatewayHandler(gateway)`. See [docs/durable-objects.md](docs/durable-objects.md) for how it fits, a sketch, and the limits that matter. |
+| `SqlNodeStore` + a Durable Object adapter | a Cloudflare Durable Object per chain: `ctx.storage.sql` as the store, `sync()` on an alarm, requests through `createGatewayHandler(gateway)`. [`packages/gateway-worker`](packages/gateway-worker) is that Worker, one object per chain; [docs/durable-objects.md](docs/durable-objects.md) covers running it locally, deploying it, how it fits, and the limits that matter. |
 
 ## Setup
 
@@ -112,6 +112,7 @@ bun run indexer:scroll      # :8107
 bun run gateway:scroll      # :8207
 bun run indexer:robinhood   # :8108 (docs/chains/robinhood.md: needs an archive proof RPC)
 bun run gateway:robinhood   # :8208
+bun run gateway:worker      # :8787, every chain above in a local Cloudflare Worker (docs/durable-objects.md#setup)
 ```
 
 Indexer API: `GET /health` (200, or 503 with the problems: [docs/health.md](docs/health.md)), `GET /status` (the deployment's name and commit kind, `l1ChainId`, `l2ChainId`, the registrar and its layout, L2 block time, `minAgeSec` / `minAgeL1Blocks`, sync position, commit counts, the newest valid commit), `/commits?status=valid&limit=2`, `/commits/:id`, `/snapshot?commit=ID&after=KEY`, `/patch?from=A&to=B`, `/changes?after=&until=`. `/snapshot` and `/patch` serve rows in the layout their `x-row-format` header names (OP Stack: [chunks](docs/chains/optimism.md#chunks)). Responses are JSON, gzipped when the client accepts it: a Base `/snapshot` page (50,000 nodes in about 700 chunks) is about 9 MB, or 3.9 MB gzipped.
