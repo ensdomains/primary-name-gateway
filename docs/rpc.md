@@ -143,11 +143,7 @@ Gateway (`bun run gateway:<chain>`, or `bun run gateway`). It uses no RPC: every
 | `GATEWAY_SERVE_DELAY_SEC` | `0` | serve a commit only once it has been valid this long. The indexer judges validity on finalized L1 and validity only grows, so clients reading at latest are already past it; a few seconds only help clients reading at finalized |
 | `GATEWAY_POLL_MS` | `30000` | |
 
-`bun run prove` ([README.md](../README.md#test)):
-
-| variable | default | |
-|---|---|---|
-| `GATEWAY_URL` | the chain's gateway port on localhost | or `--gateway URL` |
+`bun run prove <address> <gateway URL>` ([README.md](../README.md#test)) takes the chain from the gateway's `/status`.
 
 The verifier's early acceptance comes from the gateway's `/status` (`minAgeSec` / `minAgeL1Blocks`, from its indexer), or `--min-age`.
 

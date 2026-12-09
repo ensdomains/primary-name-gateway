@@ -12,7 +12,7 @@ Arbitrum One settles to L1 through **BoLD** assertions: a validator posts an ass
 | commit | an assertion whose machine finished; id = L1 block × 10000 + log index of its `AssertionCreated` |
 | valid when | confirmed: `confirmPeriodBlocks` = 45,818 L1 blocks (about 6.4 days) after creation; or with `minAgeL1Blocks`, unchallenged and that old |
 | verifier | `ArbitrumVerifier(rollup, minAgeL1Blocks, maxAgeL1Blocks)` |
-| scripts | `bun run indexer:arbitrum` / `gateway:arbitrum` (ports 8104 / 8204), `bun run prove <address> arbitrum`; `bun scripts/arbitrum-fixture.ts` refreshes the forge fixture |
+| scripts | `bun run indexer:arbitrum` / `gateway:arbitrum` (ports 8104 / 8204), `bun run prove <address> http://localhost:8204`; `bun scripts/arbitrum-fixture.ts` refreshes the forge fixture |
 
 ## Assertions
 
@@ -76,7 +76,7 @@ The verifier walks it: each step recomputes the child's hash and reads its node.
 
 - The registrar's whole history (272 events over 177M L2 blocks) replayed in 3 seconds through the wide-logs endpoint.
 - 179 assertions over the lookback (53,018 L1 blocks): every replayed storage root matched Arbitrum's `eth_getProof`. 24 confirmed ones became valid; the newest is the rollup's `latestConfirmed()`.
-- `bun run prove <address> arbitrum`, against the real rollup on an L1 fork, through `gateway:arbitrum`:
+- `bun run prove <address> http://localhost:8204`, against the real rollup on an L1 fork, through `gateway:arbitrum`:
 
 | mode | proof | behind finalized | response | gas |
 |---|---|---|---|---|
