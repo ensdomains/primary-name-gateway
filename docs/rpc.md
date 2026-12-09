@@ -141,7 +141,7 @@ Gateway (`bun run gateway:<chain>`, or `bun run gateway`). It uses no RPC: every
 | `GATEWAY_HEALTH_MAX_COMMIT_AGE_SEC` | per kind | `/health`: serving a commit that became valid longer ago than this is a problem (as the indexer's) |
 | `GATEWAY_HEALTH_MAX_SYNC_AGE_SEC` | `600` | `/health`: no successful sync for this long is a problem |
 | `GATEWAY_SERVE_DELAY_SEC` | `0` | serve a commit only once it has been valid this long. The indexer judges validity on finalized L1 and validity only grows, so clients reading at latest are already past it; a few seconds only help clients reading at finalized |
-| `GATEWAY_POLL_MS` | `30000` | |
+| `GATEWAY_POLL_MS` | `30000` | how often it syncs. While syncs fail (the indexer is down or not up yet) or there's nothing to serve, it retries sooner: 1, 2, 4… seconds, up to this |
 
 `bun run prove <address> <gateway URL>` ([README.md](../README.md#test)) takes the chain from the gateway's `/status`.
 

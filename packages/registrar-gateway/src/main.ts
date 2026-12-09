@@ -75,6 +75,6 @@ const poll = async () => {
 	} catch (err) {
 		log.error(`sync failed: ${errorLine(err)}`);
 	}
-	timer = setTimeout(poll, pollMs);
+	timer = setTimeout(poll, gateway.nextSyncMs(pollMs));
 };
 await poll();

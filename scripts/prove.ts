@@ -189,23 +189,49 @@ type GatewayStatus = {
 	minAgeSec?: number;
 	minAgeL1Blocks?: number;
 	served?: { id: number; l2Block: number };
+	lastSync?: { error?: string };
+	held?: unknown[]; // a gateway's
+	commits?: { valid: number }; // an indexer's
 };
-const status = await step("reading the gateway's status", async () => {
+async function readStatus(): Promise<GatewayStatus> {
 	const res = await fetch(new URL("status", gateway.endsWith("/") ? gateway : `${gateway}/`)).catch((err) => {
 		throw new Error(`gateway ${gateway}: ${err instanceof Error ? err.message : err} (is it running?)`);
 	});
 	if (!res.ok) throw new Error(`gateway ${gateway}/status: ${res.status}`);
 	return (await res.json()) as GatewayStatus;
-}).catch((err: Error) => {
+}
+const fail = (err: Error): never => {
 	console.error(red(err.message));
 	process.exit(1);
-});
-// the chain the gateway serves, from its indexer: absent until the indexer has answered once
-const chain = status.chain;
-if (!chain) {
-	console.error(red(`the gateway at ${gateway} doesn't say its chain yet (it hasn't reached its indexer)`));
-	process.exit(1);
+};
+const first = await step("reading the gateway's status", readStatus).catch(fail);
+if (first.commits && !first.held) {
+	fail(
+		new Error(
+			`${gateway} is an indexer, not a gateway: prove through a gateway synced from it (bun run gateway:<chain>, or INDEXER_URL=${gateway} bun run gateway)`,
+		),
+	);
 }
+// A gateway that just started, or whose indexer just started, serves within seconds (a first snapshot
+// takes longer: Base about a minute). A Durable Object only starts syncing on this first request.
+const WAIT_SEC = 180;
+const status =
+	first.served && first.chain
+		? first
+		: await step(`waiting for the gateway's first commit (up to ${WAIT_SEC}s)`, async () => {
+				const until = Date.now() + WAIT_SEC * 1000;
+				for (let s = first; ; s = await readStatus()) {
+					if (s.served && s.chain) return s;
+					if (Date.now() > until) {
+						const why = s.lastSync?.error ? `; its last sync: ${s.lastSync.error}` : "";
+						throw new Error(`the gateway at ${gateway} has no commit after ${WAIT_SEC}s${why}`);
+					}
+					await Bun.sleep(1000);
+				}
+			}).catch(fail);
+// the chain the gateway serves (from its indexer) and its commit: both there once it serves
+const chain = status.chain!;
+const served = status.served!;
 const d = DEPLOYMENTS[chain];
 if (!d) {
 	console.error(red(`the gateway at ${gateway} serves ${chain}, which this script doesn't know`));
@@ -213,16 +239,12 @@ if (!d) {
 }
 const blockMs = "l2Blocks" in d ? `, ${d.l2Blocks[d.l2Blocks.length - 1].ms} ms blocks` : "";
 console.log(`${bold(chain)}: ${dim(`${d.kind} commits, L1 ${d.l1.id}, L2 ${d.l2.id}${blockMs}`)}`);
-if (!status.served) {
-	console.error(red(`the gateway at ${gateway} has no commit yet`));
-	process.exit(1);
-}
 const fromGateway = d.kind === "arbitrum" ? status.minAgeL1Blocks : status.minAgeSec;
 const minAgeSec = minAgeArg ?? fromGateway ?? 0;
 const unit = d.kind === "arbitrum" ? " L1 blocks" : "s";
 console.log(
 	dim(
-		`  serving commit ${status.served.id} (L2 block ${n(status.served.l2Block)}); ${
+		`  serving commit ${served.id} (L2 block ${n(served.l2Block)}); ${
 			minAgeSec ? `accepted unchallenged after ${minAgeSec}${unit}` : "finalized commits only"
 		}${minAgeArg === undefined ? "" : fromGateway === minAgeArg ? "" : ` (--min-age; the gateway says ${fromGateway ?? 0})`}`,
 	),

@@ -67,7 +67,7 @@ The chains and their indexers come from one setting, `INDEXERS`: a JSON object f
 {"base": "https://indexer.example/base", "scroll": "https://indexer.example/scroll,https://backup.example/scroll"}
 ```
 
-Each chain's object is named after it. It syncs on an alarm, re-armed at once while a snapshot is loading and every `POLL_MS` (default 30 s) after that. **An object starts on its first request**: after a deploy, or after adding a chain, request `/<chain>/status` once (a health monitor polling `/<chain>/health` does this anyway). Removing a chain from `INDEXERS` stops its syncs; its storage stays.
+Each chain's object is named after it. It syncs on an alarm, re-armed at once while a snapshot is loading, after 1, 2, 4… seconds while syncs fail or there's nothing to serve, and every `POLL_MS` (default 30 s) after that. **An object starts on its first request**: after a deploy, or after adding a chain, request `/<chain>/status` once (a health monitor polling `/<chain>/health` does this anyway). Removing a chain from `INDEXERS` stops its syncs; its storage stays.
 
 [Wrangler](https://developers.cloudflare.com/workers/wrangler/) (Cloudflare's CLI, a dev dependency of the package) runs it locally and deploys it. `wrangler.jsonc` declares the `Gateway` class as a SQLite-backed Durable Object bound as `GATEWAY`, `nodejs_compat`, a 5-minute CPU limit, and no Wrangler telemetry.
 
