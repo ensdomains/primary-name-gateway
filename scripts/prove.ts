@@ -212,23 +212,13 @@ if (first.commits && !first.held) {
 		),
 	);
 }
-// A gateway that just started, or whose indexer just started, serves within seconds (a first snapshot
-// takes longer: Base about a minute). A Durable Object only starts syncing on this first request.
-const WAIT_SEC = 180;
-const status =
-	first.served && first.chain
-		? first
-		: await step(`waiting for the gateway's first commit (up to ${WAIT_SEC}s)`, async () => {
-				const until = Date.now() + WAIT_SEC * 1000;
-				for (let s = first; ; s = await readStatus()) {
-					if (s.served && s.chain) return s;
-					if (Date.now() > until) {
-						const why = s.lastSync?.error ? `; its last sync: ${s.lastSync.error}` : "";
-						throw new Error(`the gateway at ${gateway} has no commit after ${WAIT_SEC}s${why}`);
-					}
-					await Bun.sleep(1000);
-				}
-			}).catch(fail);
+// no commit yet: just started (a Durable Object starts syncing on this request), loading its first
+// snapshot, or its indexer is down or has none; its last sync says which
+if (!first.served || !first.chain) {
+	const why = first.lastSync?.error ? `; its last sync: ${first.lastSync.error}` : "";
+	fail(new Error(`the gateway at ${gateway} has no commit yet (if it just started, try again shortly)${why}`));
+}
+const status = first;
 // the chain the gateway serves (from its indexer) and its commit: both there once it serves
 const chain = status.chain!;
 const served = status.served!;
