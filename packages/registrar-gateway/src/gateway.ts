@@ -77,6 +77,7 @@ export class RegistrarGateway {
 	lastOkSync: number | undefined; // when a sync last succeeded (unix seconds)
 	indexerURL: string | undefined; // the indexer the last sync used
 	private waiting = false; // the indexer had no valid commit at the last sync
+	private unproductive = 0; // syncs in a row that failed or left nothing to serve
 
 	constructor(
 		readonly store: NodeStore,
@@ -118,7 +119,9 @@ export class RegistrarGateway {
 			await this.syncOnce();
 			this.lastSync = { at: Math.floor(Date.now() / 1000), ms: Date.now() - t0, indexerURL: this.indexerURL };
 			this.lastOkSync = this.lastSync.at;
+			this.unproductive = this.commits.length ? 0 : this.unproductive + 1;
 		} catch (err) {
+			this.unproductive++;
 			const error = err instanceof Error ? err.message.split("\n")[0] : String(err);
 			this.lastSync = { at: Math.floor(Date.now() / 1000), ms: Date.now() - t0, indexerURL: this.indexerURL, error };
 			throw err;
@@ -260,6 +263,15 @@ export class RegistrarGateway {
 	// a snapshot is part-way loaded (it resumes at the next sync)
 	get snapshotting(): boolean {
 		return this.store.getMeta(META_BOOTSTRAP) !== undefined;
+	}
+
+	// When to sync next: at once while a snapshot is loading; soon (1 s, doubling up to pollMs) while
+	// syncs fail or leave nothing to serve, so a gateway that started before its indexer, or while the
+	// indexer was down, serves within seconds of it coming up; otherwise every pollMs.
+	nextSyncMs(pollMs: number): number {
+		if (this.snapshotting && !this.lastSync?.error) return 0;
+		if (!this.unproductive) return pollMs;
+		return Math.min(pollMs, 1000 * 2 ** Math.min(this.unproductive - 1, 20));
 	}
 
 	// The first indexer, in priority order, whose /status answers. The primary (the first) decides the

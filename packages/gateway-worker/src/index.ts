@@ -62,9 +62,9 @@ export class Gateway extends DurableObject<Env> {
 			// retried at the next poll, not by the alarm's own retries; /health reports it
 			console.error(`${this.ctx.id.name}: sync failed:`, err instanceof Error ? err.message : err);
 		} finally {
-			// a snapshot in progress continues at once; otherwise poll
+			// at once while a snapshot loads, soon while there's nothing to serve, otherwise every POLL_MS
 			const poll = Number(this.env.POLL_MS ?? POLL_MS);
-			await this.ctx.storage.setAlarm(Date.now() + (this.gateway.snapshotting ? 0 : poll));
+			await this.ctx.storage.setAlarm(Date.now() + this.gateway.nextSyncMs(poll));
 		}
 	}
 }
