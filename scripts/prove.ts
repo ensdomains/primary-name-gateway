@@ -3,10 +3,12 @@
 // with CCIP-Read as a client would, and compares the result with the L2 registrar at the proof's block.
 // Only the gateway (and RPC) is contacted: the proof itself says which L2 block it is for.
 //
-//   bun run prove <address> <chain> [--gateway URL] [--min-age SEC] [--public]
+//   bun run prove <address> <chain> [--min-age SEC] [--public]
+//   bun run prove <address> --gateway URL [--min-age SEC] [--public]
 //
-// chain: a deployment (base, base-inbox, optimism, linea, ...). --gateway: its URL (or GATEWAY_URL),
-// default http://localhost:<port> with the port of `bun run gateway:<chain>`. --min-age: the verifier's
+// chain: a deployment (base, base-inbox, optimism, linea, ...), whose gateway is at http://localhost:<port>
+// with the port of `bun run gateway:<chain>`. --gateway (or GATEWAY_URL): another gateway; the chain is
+// then the one its /status names, and a chain given too must match it. --min-age: the verifier's
 // early acceptance (OP Stack fault proofs in seconds, Arbitrum in L1 blocks); default what the
 // gateway's /status reports from its indexer, which the commits it serves assume. Needs .env RPC keys,
 // unless --public: the L1 fork runs on the public RPC (rpcURL "public"), and the L2 isn't read, so the
@@ -79,7 +81,7 @@ const NAME_PROOF = {
 function usage(message?: string): never {
 	if (message) console.error(message);
 	console.error(
-		`usage: bun run prove <address> <${Object.keys(DEPLOYMENTS).join(" | ")}> [--gateway URL] [--min-age SEC] [--public]`,
+		`usage: bun run prove <address> (<${Object.keys(DEPLOYMENTS).join(" | ")}> | --gateway URL) [--min-age SEC] [--public]`,
 	);
 	process.exit(1);
 }
@@ -98,13 +100,16 @@ function parseArgs() {
 	}
 	const [addr, chain] = rest;
 	if (!addr || !isAddress(addr)) usage(addr && `not an address: ${addr}`);
-	const d = (chain && DEPLOYMENTS[chain]) || usage(chain ? `unknown chain: ${chain}` : "which chain?");
-	const port = GATEWAY_PORTS[chain];
-	gateway ??= port ? `http://localhost:${port}` : usage(`no default gateway for ${chain}: pass --gateway`);
+	if (chain && !DEPLOYMENTS[chain]) usage(`unknown chain: ${chain}`);
+	if (!gateway) {
+		if (!chain) usage("which chain? (or --gateway URL)");
+		const port = GATEWAY_PORTS[chain] ?? usage(`no default gateway for ${chain}: pass --gateway`);
+		gateway = `http://localhost:${port}`;
+	}
 	const minAgeArg = minAge === undefined ? undefined : Number(minAge);
 	if (minAgeArg !== undefined && (!Number.isInteger(minAgeArg) || minAgeArg < 0))
-		usage(`--min-age: not a whole number of ${d.kind === "arbitrum" ? "L1 blocks" : "seconds"}: ${minAge}`);
-	return { addr: getAddress(addr), chain, d, gateway, minAgeArg, publicRPC };
+		usage(`--min-age: not a whole number (seconds on OP Stack chains, L1 blocks on Arbitrum): ${minAge}`);
+	return { addr: getAddress(addr), chainArg: chain, gateway, minAgeArg, publicRPC };
 }
 
 const n = (x: number | bigint) => x.toLocaleString("en-US");
@@ -196,10 +201,8 @@ async function proofBlock(d: Deployment, commitProof: Hex): Promise<{ block: num
 	}
 }
 
-const { addr, chain, d, gateway, minAgeArg, publicRPC } = parseArgs();
-const blockMs = "l2Blocks" in d ? `, ${d.l2Blocks[d.l2Blocks.length - 1].ms} ms blocks` : "";
-console.log(`${bold(chain)}: ${dim(`${d.kind} commits, L1 ${d.l1.id}, L2 ${d.l2.id}${blockMs}`)}`);
-console.log(`${dim("gateway")} ${gateway}\n`);
+const { addr, chainArg, gateway, minAgeArg, publicRPC } = parseArgs();
+console.log(`${dim("gateway")} ${gateway}`);
 
 // the gateway's /status (gatewayStatus): what it serves, and the early acceptance its commits assume
 type GatewayStatus = {
@@ -218,10 +221,23 @@ const status = await step("reading the gateway's status", async () => {
 	console.error(red(err.message));
 	process.exit(1);
 });
-if (status.chain && status.chain !== chain) {
-	console.error(red(`the gateway at ${gateway} serves ${status.chain}, not ${chain}`));
+if (status.chain && chainArg && status.chain !== chainArg) {
+	console.error(red(`the gateway at ${gateway} serves ${status.chain}, not ${chainArg}`));
 	process.exit(1);
 }
+// the chain given, or the one the gateway serves (from its indexer: absent until it has answered once)
+const chain = chainArg ?? status.chain;
+if (!chain) {
+	console.error(red(`the gateway at ${gateway} doesn't say its chain yet (it hasn't reached its indexer): pass it`));
+	process.exit(1);
+}
+const d = DEPLOYMENTS[chain];
+if (!d) {
+	console.error(red(`the gateway at ${gateway} serves ${chain}, which this script doesn't know`));
+	process.exit(1);
+}
+const blockMs = "l2Blocks" in d ? `, ${d.l2Blocks[d.l2Blocks.length - 1].ms} ms blocks` : "";
+console.log(`${bold(chain)}: ${dim(`${d.kind} commits, L1 ${d.l1.id}, L2 ${d.l2.id}${blockMs}`)}`);
 if (!status.served) {
 	console.error(red(`the gateway at ${gateway} has no commit yet`));
 	process.exit(1);

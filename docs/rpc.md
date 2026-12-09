@@ -147,7 +147,7 @@ Gateway (`bun run gateway:<chain>`, or `bun run gateway`). It uses no RPC: every
 
 | variable | default | |
 |---|---|---|
-| `GATEWAY_URL` | the chain's gateway port on localhost | or `--gateway URL` |
+| `GATEWAY_URL` | the chain's gateway port on localhost | or `--gateway URL`; the chain argument can then be left out (it's the one the gateway's `/status` names) |
 
 The verifier's early acceptance comes from the gateway's `/status` (`minAgeSec` / `minAgeL1Blocks`, from its indexer), or `--min-age`.
 

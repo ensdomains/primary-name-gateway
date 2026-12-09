@@ -81,7 +81,7 @@ No Cloudflare account needed: `wrangler dev` runs the Worker, its Durable Object
 4. `curl localhost:8787/scroll/health`, and prove a name through it on an L1 fork:
 
    ```sh
-   bun run prove <address> scroll --gateway http://localhost:8787/scroll/
+   bun run prove <address> --gateway http://localhost:8787/scroll/
    ```
 
 ### Deploy

@@ -22,7 +22,7 @@ bun run lint               # biome (lint:fix applies fixes and formatting)
 bun run test               # every offline group: test:unit, test:contracts, test:e2e, test:inbox, test:kzg (CI runs each as a job)
 bun run test:mainnet       # needs a running indexer (any chain, INDEXER_URL, default :8100) with a valid commit, and .env keys
 bun run test:fork          # OPBatchInboxVerifier on L1 mainnet forks (archive RPC, fixtures < 8191 blocks old)
-bun run prove <addr> base  # one name through a running gateway, verified on an L1 fork (scripts/prove.ts; --public: no keys)
+bun run prove <addr> base  # one name through a running gateway, verified on an L1 fork (scripts/prove.ts; --gateway URL instead of the chain: any gateway; --public: no keys)
 bun run indexer:optimism   # / gateway:optimism on :8100 / :8200; linea :8101 / :8201, base :8102 / :8202, base-inbox :8103 / :8203, arbitrum :8104 / :8204, celo :8105 / :8205, scroll :8107 / :8207, robinhood :8108 / :8208; gateway:worker serves them all on :8787
 ```
 
