@@ -3,12 +3,9 @@
 // with CCIP-Read as a client would, and compares the result with the L2 registrar at the proof's block.
 // Only the gateway (and RPC) is contacted: the proof itself says which L2 block it is for.
 //
-//   bun run prove <address> <chain> [--min-age SEC] [--public]
-//   bun run prove <address> --gateway URL [--min-age SEC] [--public]
+//   bun run prove <address> <gateway URL> [--min-age SEC] [--public]
 //
-// chain: a deployment (base, base-inbox, optimism, linea, ...), whose gateway is at http://localhost:<port>
-// with the port of `bun run gateway:<chain>`. --gateway (or GATEWAY_URL): another gateway; the chain is
-// then the one its /status names, and a chain given too must match it. --min-age: the verifier's
+// The chain is the one the gateway's /status names (its indexer's deployment). --min-age: the verifier's
 // early acceptance (OP Stack fault proofs in seconds, Arbitrum in L1 blocks); default what the
 // gateway's /status reports from its indexer, which the commits it serves assume. Needs .env RPC keys,
 // unless --public: the L1 fork runs on the public RPC (rpcURL "public"), and the L2 isn't read, so the
@@ -50,18 +47,6 @@ import {
 import { packetToBytes } from "viem/ens";
 import { verifierContract } from "./verifiers.js";
 
-// the ports of the package.json gateway scripts
-const GATEWAY_PORTS: Record<string, number> = {
-	optimism: 8200,
-	linea: 8201,
-	base: 8202,
-	"base-inbox": 8203,
-	arbitrum: 8204,
-	celo: 8205,
-	scroll: 8207,
-	robinhood: 8208,
-};
-
 const RESOLVER_ABI = parseAbi([
 	"function resolve(bytes name, bytes data) view returns (bytes)",
 	"function verifyName(address addr, bytes proof) view returns (string)",
@@ -81,35 +66,29 @@ const NAME_PROOF = {
 function usage(message?: string): never {
 	if (message) console.error(message);
 	console.error(
-		`usage: bun run prove <address> (<${Object.keys(DEPLOYMENTS).join(" | ")}> | --gateway URL) [--min-age SEC] [--public]`,
+		"usage: bun run prove <address> <gateway URL> [--min-age SEC] [--public]  (e.g. http://localhost:8207, http://localhost:8787/base/)",
 	);
 	process.exit(1);
 }
 
 function parseArgs() {
 	const args = process.argv.slice(2);
-	let gateway = process.env.GATEWAY_URL;
 	let minAge: string | undefined;
 	let publicRPC = false;
 	const rest: string[] = [];
 	for (let i = 0; i < args.length; i++) {
-		if (args[i] === "--gateway") gateway = args[++i];
-		else if (args[i] === "--min-age") minAge = args[++i];
+		if (args[i] === "--min-age") minAge = args[++i];
 		else if (args[i] === "--public") publicRPC = true;
 		else rest.push(args[i]);
 	}
-	const [addr, chain] = rest;
+	const [addr, gateway] = rest;
 	if (!addr || !isAddress(addr)) usage(addr && `not an address: ${addr}`);
-	if (chain && !DEPLOYMENTS[chain]) usage(`unknown chain: ${chain}`);
-	if (!gateway) {
-		if (!chain) usage("which chain? (or --gateway URL)");
-		const port = GATEWAY_PORTS[chain] ?? usage(`no default gateway for ${chain}: pass --gateway`);
-		gateway = `http://localhost:${port}`;
-	}
+	if (!gateway) usage("which gateway?");
+	if (!URL.canParse(gateway)) usage(`not a URL: ${gateway}`);
 	const minAgeArg = minAge === undefined ? undefined : Number(minAge);
 	if (minAgeArg !== undefined && (!Number.isInteger(minAgeArg) || minAgeArg < 0))
 		usage(`--min-age: not a whole number (seconds on OP Stack chains, L1 blocks on Arbitrum): ${minAge}`);
-	return { addr: getAddress(addr), chainArg: chain, gateway, minAgeArg, publicRPC };
+	return { addr: getAddress(addr), gateway, minAgeArg, publicRPC };
 }
 
 const n = (x: number | bigint) => x.toLocaleString("en-US");
@@ -201,7 +180,7 @@ async function proofBlock(d: Deployment, commitProof: Hex): Promise<{ block: num
 	}
 }
 
-const { addr, chainArg, gateway, minAgeArg, publicRPC } = parseArgs();
+const { addr, gateway, minAgeArg, publicRPC } = parseArgs();
 console.log(`${dim("gateway")} ${gateway}`);
 
 // the gateway's /status (gatewayStatus): what it serves, and the early acceptance its commits assume
@@ -221,14 +200,10 @@ const status = await step("reading the gateway's status", async () => {
 	console.error(red(err.message));
 	process.exit(1);
 });
-if (status.chain && chainArg && status.chain !== chainArg) {
-	console.error(red(`the gateway at ${gateway} serves ${status.chain}, not ${chainArg}`));
-	process.exit(1);
-}
-// the chain given, or the one the gateway serves (from its indexer: absent until it has answered once)
-const chain = chainArg ?? status.chain;
+// the chain the gateway serves, from its indexer: absent until the indexer has answered once
+const chain = status.chain;
 if (!chain) {
-	console.error(red(`the gateway at ${gateway} doesn't say its chain yet (it hasn't reached its indexer): pass it`));
+	console.error(red(`the gateway at ${gateway} doesn't say its chain yet (it hasn't reached its indexer)`));
 	process.exit(1);
 }
 const d = DEPLOYMENTS[chain];
