@@ -46,7 +46,7 @@ The design already makes the gateway a good fit:
   ```
 
   `put` runs in one transaction, so each patch or snapshot page is applied whole or not at all.
-- **No in-memory state.** The gateway keeps everything in its store, including the deployment, held commits, the head, and a snapshot cursor (only `/status`'s `lastSync` and counters are per instance). Eviction and hibernation cost nothing: a new instance reads the same SQLite database and carries on with patches.
+- **No in-memory state.** The gateway keeps everything in its store, including the deployment, held commits, the head, and a snapshot cursor (only `/status`'s `lastSync` and counters are per instance). Eviction and hibernation cost nothing: a new instance reads the same SQLite database and carries on with patches. A full snapshot happens again only if the gateway falls further behind than the indexer's retained commits (24 valid commits, about 8 hours on Base; the alarm keeps syncing whether or not requests arrive, so in practice the indexer was unreachable that long), the indexer is rebuilt or serves another deployment, or the store's format changes.
 - **Snapshots are paged and resumable.** Every gateway loads a snapshot page by page from `/snapshot`, saving the cursor after each page. `snapshotPageLimit` sets the page size and `maxSnapshotPages` how many pages one `sync()` loads, so each alarm stays within its budget and the next one resumes. If the indexer has dropped the commit meanwhile (it keeps its newest valid commits only), the gateway starts a newer commit's snapshot instead.
 - **Requests are cheap.** A proof reads 5 rows per slot (4 trunk nodes and the limb on its key path), and the gateway hashes nothing but slot keys and one root per loaded commit. That fits the single-threaded model easily.
 - **Steady-state syncs are cheap.** Apart from the first snapshot, a sync is two small requests (`/status` and `/commits`) and, when a commit arrives, a patch of tens to hundreds of rows. `SqlNodeStore.prune` is incremental: `put` records the paths it writes in `trie_dirty`, and a prune only looks at those. Only the first prune after a snapshot is a full pass. Even with one row per node (Base's 5M), a prune took under a millisecond after a patch and nothing when there's nothing new, where a full pass on every sync took about 1.6 s.
@@ -137,9 +137,3 @@ The indexer doesn't fit a Durable Object, and doesn't need to:
 - For the batch inbox, it computes KZG proofs, at about 0.25 seconds each.
 
 It runs as a normal process. Gateways only read `/status` (the deployment), `/commits`, `/snapshot` and `/patch` from it, and they check every commit they load against its storage root.
-
-## Open
-
-- **Requests during the first snapshot.** Until a commit is held, CCIP-Read answers 503 ("no commit yet"). Serving starts once the first snapshot completes, about a minute on Base.
-- **When a restart isn't fast.** Restarts and evictions resume from the store with patches. A full snapshot happens again only if the gateway falls further behind than the indexer's retained commits (24 valid commits, about 8 hours on Base), the indexer is rebuilt or serves another deployment, or the store's format changes.
-- **One object per chain.** Read scaling means more objects, each syncing its own copy from the indexer.
