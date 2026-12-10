@@ -1,5 +1,5 @@
 import { type Address, createPublicClient, fallback, http, type PublicClient, type Transport } from "viem";
-import { isRefusedByProvider, isTransient, retry } from "./errors.js";
+import { isRefusedByProvider, isTransient, retry, TransientError } from "./errors.js";
 import { errorLine } from "./log.js";
 import { OWNABLE_LAYOUT, PLAIN_LAYOUT, type RegistrarLayout } from "./registrar.js";
 
@@ -398,13 +398,15 @@ export function createClient(
 	chain: ChainInfo,
 	purpose: RPCPurpose = "default",
 	warn: (...args: unknown[]) => void = console.warn,
+	// requests made together go out as one HTTP batch, up to this many (viem's default: 1000)
+	batchSize?: number,
 ): PublicClient {
 	const urls = rpcURLs(chain, purpose);
 	const logs = purpose === "logs";
-	const options = { batch: true, timeout: logs ? 30_000 : 60_000 };
+	const options = { batch: batchSize ? { batchSize } : true, timeout: logs ? 30_000 : 60_000 };
 	// viem's own retries are off: they'd re-run the list on refusals we treat as final (HTTP 403, 413)
 	const list = fallback(
-		urls.map((url) => http(url, options)),
+		urls.map((url) => answered(http(url, options))),
 		{ rank: false, retryCount: 0, shouldThrow: (err) => !failOver(err) },
 	);
 	const warned = new Map<string, number>();
@@ -440,6 +442,21 @@ export function createClient(
 const CLIENT_RETRY = { attempts: 6, delayMs: 500, when: isTransient };
 
 const failOver = (err: unknown) => isTransient(err) || isRefusedByProvider(err);
+
+// A reply with neither a result nor an error is a failure, so the request fails over. Infura answers a
+// rate-limited batch with `[{"code":-32005,"message":"Too Many Requests"}]`: no id, no error member,
+// which viem hands to the request as a result of `undefined`. (A missing value is null, not undefined.)
+function answered(transport: Transport): Transport {
+	return (params) => {
+		const t = transport(params);
+		const request = (async (args: Parameters<typeof t.request>[0], opts?: Parameters<typeof t.request>[1]) => {
+			const result = await t.request(args, opts);
+			if (result === undefined) throw new TransientError(`${args.method}: a reply without a result or an error`);
+			return result;
+		}) as typeof t.request;
+		return { ...t, request };
+	};
+}
 
 // remove secrets from urls before logging
 export function redactURL(url: string): string {
