@@ -23,6 +23,11 @@ test("transient: a provider's internal error, whatever its code", () => {
 	).toBeTrue();
 });
 
+test("transient: Alchemy's compute-unit rate limit", () => {
+	const message = "Your app has exceeded its compute units per second capacity.";
+	expect(isTransient(new RpcRequestError({ body: {}, url, error: { code: 429, message } }))).toBeTrue();
+});
+
 test("transient: the network, timeouts, 5xx, rate limits", () => {
 	expect(isTransient(new HttpRequestError({ url, status: 503 }))).toBeTrue();
 	expect(isTransient(new HttpRequestError({ url, status: 429 }))).toBeTrue();

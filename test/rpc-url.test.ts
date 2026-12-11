@@ -87,7 +87,7 @@ test("every provider in order: explicit lists, then keys by purpose, then the pu
 });
 
 // a JSON-RPC server answering eth_blockNumber, or failing as told (`failFirst`: only its first calls)
-type Failure = "503" | "403" | "rpc error" | "chain not allowed" | "internal error" | "proof window";
+type Failure = "503" | "403" | "rpc error" | "chain not allowed" | "internal error" | "proof window" | "malformed";
 function server(fail?: Failure, failFirst = Infinity) {
 	let calls = 0;
 	const s = Bun.serve({
@@ -96,6 +96,8 @@ function server(fail?: Failure, failFirst = Infinity) {
 			if (++calls > failFirst) fail = undefined;
 			if (fail === "503") return new Response("down", { status: 503 });
 			if (fail === "403") return new Response("forbidden", { status: 403 });
+			// Infura, rate limiting a batch: an error object with no id and no error member
+			if (fail === "malformed") return Response.json([{ code: -32005, message: "Too Many Requests" }]);
 			const body = (await req.json()) as { id: number } | { id: number }[]; // the client batches
 			const answer = ({ id }: { id: number }) =>
 				fail === "rpc error"
@@ -223,5 +225,19 @@ test("createClient: a provider's internal error, or a limit of its own, fails ov
 			broken.stop();
 			up.stop();
 		}
+	}
+});
+
+test("createClient: a reply with neither a result nor an error fails over (Infura's rate-limited batch)", async () => {
+	const malformed = server("malformed");
+	const up = server();
+	process.env.RPC_URL_999 = `${malformed.url},${up.url}`;
+	try {
+		expect(await createClient(local, "logs", () => {}).getBlockNumber({ cacheTime: 0 })).toBe(42n);
+		expect(malformed.calls()).toBe(1);
+		expect(up.calls()).toBe(1);
+	} finally {
+		malformed.stop();
+		up.stop();
 	}
 });

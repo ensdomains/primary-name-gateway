@@ -33,7 +33,7 @@ export function isRateLimited(err: unknown): boolean {
 	type E = { status?: number; message?: string; cause?: unknown };
 	for (let e = err as E | undefined; e; e = e.cause as E | undefined) {
 		if (e instanceof TypeError) return true;
-		if (e.status === 429 || /too many requests|rate limit/i.test(e.message ?? "")) return true;
+		if (e.status === 429 || /too many requests|rate limit|compute units per second/i.test(e.message ?? "")) return true;
 	}
 	return false;
 }

@@ -85,6 +85,7 @@ Public RPCs:
 | 403 on archive calls | publicnode | public endpoint, no archive | set a key |
 | `Missing or invalid parameters.` … `Details: Internal error` (-32000), or HTTP 503 `Unable to complete request at this time.` | Alchemy (Optimism `eth_getProof`, 2026-12-07, at every depth) | the provider's node failing | transient: clients fail over (drpc served the same proofs 8 days back) and the commit's attempts aren't used up. Before, -32000 counted as the request's fault, and every game would have been skipped |
 | `distance to target block exceeds maximum proof window` (-32602) / `eth_getProof is limited to a 10,000 range` (-32614) | Alchemy (Base, near the head) / Infura | a proof limit of the provider's own | clients fail over to the next provider (`isRefusedByProvider`) |
+| a batch answered with `[{"code":-32005,"message":"Too Many Requests"}]` (no `id`, no `error` member) | Infura (Linea, 2026-12-09) | rate limiting a batched request | viem gave that reply to the request as a result of `undefined`, so `eth_getLogs` "succeeded" with nothing; `createClient` now treats a reply without a result or an error as transient and fails over |
 | `Block at number "finalized" could not be found.` | Infura, public RPCs | a null reply for a block that exists | `retryNotFound` asks 4 times in all (0.5, 1, 2 s apart) before failing the tick |
 | empty `eth_getLogs` reply | Infura (L1) | a backend that answers with nothing | Arbitrum's assertion reads are retried 4 times; the L2 log reader retries rate limits on the same range |
 
