@@ -55,16 +55,23 @@ sqlite3 data/signed-names/all.sqlite "SELECT chain, tx, addr, CAST(name AS TEXT)
 
 ## Results
 
-Checked 2026-12-10:
+Checked 2026-12-11, every name event up to each chain's finalized L2 block then:
 
-| chain | events | transactions checked | signed name sets | suspicious |
-|---|---|---|---|---|
-| Optimism | 173 | all 173 | 0 | 0 |
-| Arbitrum | 272 | all 272 | 0 | 0 |
-| Linea | 111 | all 111 | 0 | 0 |
-| Scroll | 67 | all 67 | 0 | 0 |
-| Base | 3,778,785 | 1,001,300 of 2,576,764 (every one to L2 block 41,359,040) | 525 | 0 |
+| chain | events | transactions checked | through L2 block | signed name sets | suspicious |
+|---|---|---|---|---|---|
+| Optimism | 175 | all 175 | 160,689,477 | 0 | 0 |
+| Arbitrum | 273 | all 273 | 532,301,227 | 0 | 0 |
+| Linea | 111 | all 111 | 32,869,531 | 0 | 0 |
+| Scroll | 67 | all 67 | 36,571,899 | 0 | 0 |
+| Base | 3,778,859 | all 2,576,838 | 68,936,731 | 528 | 0 |
+
+**No signed message was exploited.** No call took effect with coin types in its name or name bytes in its coin types, every signature recovers to its signer, and no signed message was used with more than one split (`conflicts` is empty).
 
 - **Optimism, Arbitrum, Linea, Scroll: no signature calls at all.** Every name was set with `setName` / `setNameForAddr`, directly or from a wallet (a Safe, an ERC-4337 bundle, `multiSend`).
-- **Base (partial):** 525 signed sets for 520 addresses, between L2 blocks 38,153,012 and 41,020,287, submitted directly by two relayers (`0x37fb…15f9`: 521, `0x926a…5a3e`: 4). Every one signs `coinTypes = [0x80002105]` (Base's own) and nothing else, recovers to its address, and sets a valid, normalized name of at most 32 bytes. With Base's coin type the only one, nothing can move into the name; the other split (the name's last 32 bytes as a coin type) would show as an implausible coin type, and for the one 32-byte name would have cleared it. No message was used twice. One more transaction (an ERC-4337 bundle at block 41,121,097) contains the selector's bytes by chance, inside other data; it doesn't decode as a call, and its name was set another way.
-- **Base's remaining 1.58M transactions** (L2 blocks 41.36M to the head) weren't fetched: at that volume our three RPC keys rate-limit to a trickle (drpc "Too Many Requests", Alchemy's compute-unit limit, Infura answering "not found"), and the indexers need the same keys. `bun scripts/signed-names.ts base` resumes where it stopped (`--decode` reports from what's fetched so far). Etherscan's free API doesn't cover Base or Optimism.
+- **Base:** 528 signed sets for 523 addresses, between L2 blocks 38,153,012 and 55,882,886, all `setNameForAddrWithSignature` sent straight to the registrar by four relayers (`0x37fb…15f9`: 522, `0x926a…5a3e`: 4, `0xdc62…f457` and `0xf5b1…8736`: 1 each). Every one:
+  - signs `coinTypes = [0x80002105]`, Base's own coin type and nothing else, so no coin type could have been moved into the name: the registrar's coin type has to stay in the array;
+  - is a 65-byte signature that recovers to the address it names (no ERC-1271 or ERC-6492 signatures);
+  - sets a valid, ENSIP-15-normalized name of at most 32 bytes. The other split, the name's last 32 bytes read as a coin type, would show as an implausible coin type; for the one 32-byte name it would have cleared the name.
+- Five more Base transactions contain a signature selector's 4 bytes by chance, inside other data (ERC-4337 bundles among them). None decodes as a call, and their names were set another way.
+
+Getting there: Base's 2.58M transactions took about a day of RPC at 4 batches of 50 in flight, against our three keys' rate limits (drpc "Too Many Requests", Alchemy's compute units per second, Infura's malformed rate-limit replies) and one stretch of network errors; the patient retries rode them out. Etherscan's free API doesn't cover Base or Optimism. A later run (`bun scripts/signed-names.ts`) only scans what's new since these blocks.
