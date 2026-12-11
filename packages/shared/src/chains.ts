@@ -61,6 +61,15 @@ export const CELO: ChainInfo = {
 	logStep: 5000,
 };
 
+export const INK: ChainInfo = {
+	id: 57073,
+	name: "ink",
+	drpcSlug: "ink",
+	alchemySlug: "ink-mainnet", // archive proofs; free plan: eth_getLogs over 10 blocks (no Infura)
+	publicRPC: "https://rpc-gel.inkonchain.com", // archive proofs (8+ days back), eth_getLogs up to 1000 blocks
+	logStep: 1000,
+};
+
 export const LINEA: ChainInfo = {
 	id: 59144,
 	name: "linea",
@@ -148,6 +157,8 @@ const BASE_BLOCKS: BlockSchedule = [
 // Celo: an OP Stack L2 since block 31,056,500 (before it, Celo's own L1 blocks), one block a second.
 // https://github.com/ethereum-optimism/superchain-registry/blob/main/superchain/configs/mainnet/celo.toml
 const CELO_BLOCKS: BlockSchedule = [{ block: 31056500, timestamp: 1742957258, ms: 1000 }];
+// one block a second since genesis (checked from block 0 to 63,400,000)
+const INK_BLOCKS: BlockSchedule = [{ block: 0, timestamp: 1733498411, ms: 1000 }];
 
 // an L2 whose state is committed to L1 via OP dispute games (Merkle-Patricia tries)
 export type OPDeployment = DeploymentBase & {
@@ -229,6 +240,22 @@ export const CELO_MAINNET: OPDeployment = {
 	gameFinalitySec: 7 * 86400, // 3.5d challenge window + 3.5d airgap
 };
 
+// Ink: Optimism's super root games (type 9, the same implementation, permissionless), each super root
+// naming only Ink, one every 12 hours; valid after 7 days. No ENS registrar yet (2026-12-10).
+// https://github.com/ethereum-optimism/superchain-registry/blob/main/superchain/configs/mainnet/ink.toml
+export const INK_MAINNET: OPDeployment = {
+	kind: "op",
+	l1: MAINNET,
+	l2: INK,
+	AnchorStateRegistry: "0xEe018bAf058227872540AC60eFbd38b023d9dAe2",
+	// not deployed yet: ENS's address and the layout of its other deployments are assumed
+	L2ReverseRegistrar: ENS_L2_REVERSE_REGISTRAR,
+	layout: PLAIN_LAYOUT,
+	registrarCreatedAtBlock: 63400000, // no code there at this block
+	l2Blocks: INK_BLOCKS,
+	gameFinalitySec: 7 * 86400, // 3.5d clock + 3.5d airgap, as on Optimism
+};
+
 // https://docs.linea.build/get-started/build/contracts
 export const LINEA_MAINNET: LineaDeployment = {
 	kind: "linea",
@@ -308,6 +335,7 @@ export const DEPLOYMENTS: Record<string, Deployment> = {
 	celo: CELO_MAINNET,
 	scroll: SCROLL_MAINNET,
 	robinhood: ROBINHOOD_MAINNET,
+	ink: INK_MAINNET,
 };
 
 // ENSIP-19 coin type of an EVM chain: 0x80000000 | chainId (Ethereum mainnet keeps 60)
