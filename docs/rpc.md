@@ -41,7 +41,7 @@ A provider that can't do what the first one does still fails: if Alchemy is down
 
 `public` skips all of this: the chain's public RPC only (Base's included), so no key is spent and none can leak. Nothing in the indexer or gateway asks for it; it's for scripts and tools such as `bun run prove --public`.
 
-Chain ids: Ethereum `1`, Optimism `10`, Base `8453`, Linea `59144`, Arbitrum One `42161`, Celo `42220`, Scroll `534352`, Robinhood Chain `4663`. Logs show URLs through `redactURL()`, which hides the key for all three providers; an `RPC_URL_<id>` with a key somewhere else (another path, a query string) is logged as is.
+Chain ids: Ethereum `1`, Optimism `10`, Base `8453`, Linea `59144`, Arbitrum One `42161`, Celo `42220`, Scroll `534352`, Robinhood Chain `4663`, Ink `57073`. Logs show URLs through `redactURL()`, which hides the key for all three providers; an `RPC_URL_<id>` with a key somewhere else (another path, a query string) is logged as is.
 
 ## Providers
 
@@ -67,6 +67,7 @@ Public RPCs:
 | Arbitrum One | `https://arb1.arbitrum.io/rpc` | `eth_getLogs` over up to 10,000,000 blocks: preferred for logs |
 | Celo | `https://forno.celo.org` | archive proofs, `eth_getLogs` up to 5,000 blocks ([celo.md](chains/celo.md#rpc)) |
 | Scroll | `https://rpc.scroll.io` | archive proofs, `eth_getLogs` over the registrar's whole history: preferred for logs; batches of ~10 requests at most ([scroll.md](chains/scroll.md#rpc)) |
+| Ink | `https://rpc-gel.inkonchain.com` | archive proofs, `eth_getLogs` up to 1,000 blocks ([ink.md](chains/ink.md#rpc)) |
 | Robinhood Chain | `https://rpc.mainnet.chain.robinhood.com` | `eth_getLogs` over up to 10,000,000 blocks: preferred for logs; `eth_getProof` only ~100 blocks back, so never a fallback ([robinhood.md](chains/robinhood.md#rpc)) |
 
 ## Problems we've hit
@@ -109,8 +110,8 @@ Indexer (`bun run indexer:<chain>`, or `bun run indexer` with `INDEXER_CHAIN`):
 
 | variable | default | |
 |---|---|---|
-| `INDEXER_CHAIN` | required | `optimism`, `base`, `linea`, `arbitrum`, `celo`, `scroll`, `robinhood`, or `base-inbox` / `optimism-inbox` ([op-batch-inbox.md](op-batch-inbox.md)) |
-| `INDEXER_PORT` | `8100` | the `:optimism` / `:linea` / `:base` / `:base-inbox` / `:arbitrum` / `:celo` / `:scroll` / `:robinhood` scripts use 8100 / 8101 / 8102 / 8103 / 8104 / 8105 / 8107 / 8108 |
+| `INDEXER_CHAIN` | required | `optimism`, `base`, `linea`, `arbitrum`, `celo`, `scroll`, `robinhood`, `ink`, or `base-inbox` / `optimism-inbox` ([op-batch-inbox.md](op-batch-inbox.md)) |
+| `INDEXER_PORT` | `8100` | the `:optimism` / `:linea` / `:base` / `:base-inbox` / `:arbitrum` / `:celo` / `:scroll` / `:robinhood` / `:ink` scripts use 8100 / 8101 / 8102 / 8103 / 8104 / 8105 / 8107 / 8108 / 8109 |
 | `INDEXER_DB` | `data/<L2>.sqlite` | One per L2: an L2's sources share it (`base` / `base-inbox` share `data/base.sqlite`, `optimism` / `optimism-inbox` `data/optimism.sqlite`: events and trie), one at a time (a second indexer on the same database refuses to start). Each source's commits stay; switching back resumes where it left off, rebuilding the newest valid commits' tries. |
 | `INDEXER_POLL_MS` | `30000` | |
 | `INDEXER_CATCHUP_BLOCKS` | `10000` | All but Linea: each tick first syncs events to this many blocks below the L2's finalized head, so a new or stopped indexer replays them at once. Commits for older blocks are rebuilt from the newest trie. |
@@ -136,7 +137,7 @@ Gateway (`bun run gateway:<chain>`, or `bun run gateway`). It uses no RPC: every
 | variable | default | |
 |---|---|---|
 | `INDEXER_URL` | `http://localhost:8100` | comma-separated, in priority order: each sync uses the first indexer that answers `/status` (10 s), so the rest are backups for when it's down. A backup must serve the store's deployment with the same early acceptance; it may be a little behind (commits it doesn't know are kept). The `:<chain>` scripts point at that chain's indexer port |
-| `GATEWAY_PORT` | `8200` | the `:optimism` / `:linea` / `:base` / `:base-inbox` / `:arbitrum` / `:celo` / `:scroll` / `:robinhood` scripts use 8200 / 8201 / 8202 / 8203 / 8204 / 8205 / 8207 / 8208 |
+| `GATEWAY_PORT` | `8200` | the `:optimism` / `:linea` / `:base` / `:base-inbox` / `:arbitrum` / `:celo` / `:scroll` / `:robinhood` / `:ink` scripts use 8200 / 8201 / 8202 / 8203 / 8204 / 8205 / 8207 / 8208 / 8209 |
 | `GATEWAY_DB` | `data/gateway-<port>.sqlite` | a cache, safe to delete: it survives restarts so a restart patches instead of loading a snapshot (Base's is about 100 pages). It records the deployment its rows are from and starts over when the indexer serves another one. Named by port, so gateways side by side never share one; `:memory:` works too (Base's rows are about half a GB) |
 | `GATEWAY_KEEP_COMMITS` | `2` | valid commits held: the newest, and fallbacks while `GATEWAY_SERVE_DELAY_SEC` runs |
 | `GATEWAY_HEALTH_MAX_COMMIT_AGE_SEC` | per kind | `/health`: serving a commit that became valid longer ago than this is a problem (as the indexer's) |

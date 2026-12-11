@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Notes for coding agents working in this repo. Read [README.md](README.md) first for the architecture, [docs/registrar.md](docs/registrar.md) for the registrar contract, [docs/chains/optimism.md](docs/chains/optimism.md) / [docs/chains/base.md](docs/chains/base.md) / [docs/chains/linea.md](docs/chains/linea.md) / [docs/chains/arbitrum.md](docs/chains/arbitrum.md) / [docs/chains/celo.md](docs/chains/celo.md) / [docs/chains/scroll.md](docs/chains/scroll.md) / [docs/chains/robinhood.md](docs/chains/robinhood.md) for the chain-specific parts, [docs/op-batch-inbox.md](docs/op-batch-inbox.md) for the batch inbox, [docs/durable-objects.md](docs/durable-objects.md) for running the gateway in a Cloudflare Durable Object, [docs/rpc.md](docs/rpc.md) for RPC providers and environment variables, [docs/health.md](docs/health.md) for `/health`, and [docs/alternatives.md](docs/alternatives.md) for other ways to prove L2 state on L1 and [docs/chains/aztec.md](docs/chains/aztec.md) for Aztec (dated research, not built).
+Notes for coding agents working in this repo. Read [README.md](README.md) first for the architecture, [docs/registrar.md](docs/registrar.md) for the registrar contract, [docs/chains/optimism.md](docs/chains/optimism.md) / [docs/chains/base.md](docs/chains/base.md) / [docs/chains/linea.md](docs/chains/linea.md) / [docs/chains/arbitrum.md](docs/chains/arbitrum.md) / [docs/chains/celo.md](docs/chains/celo.md) / [docs/chains/scroll.md](docs/chains/scroll.md) / [docs/chains/robinhood.md](docs/chains/robinhood.md) / [docs/chains/ink.md](docs/chains/ink.md) for the chain-specific parts, [docs/op-batch-inbox.md](docs/op-batch-inbox.md) for the batch inbox, [docs/durable-objects.md](docs/durable-objects.md) for running the gateway in a Cloudflare Durable Object, [docs/rpc.md](docs/rpc.md) for RPC providers and environment variables, [docs/health.md](docs/health.md) for `/health`, and [docs/alternatives.md](docs/alternatives.md) for other ways to prove L2 state on L1 and [docs/chains/aztec.md](docs/chains/aztec.md) for Aztec (dated research, not built).
 
 ## Layout
 
@@ -23,7 +23,7 @@ bun run test               # every offline group: test:unit, test:contracts, tes
 bun run test:mainnet       # needs a running indexer (any chain, INDEXER_URL, default :8100) with a valid commit, and .env keys
 bun run test:fork          # OPBatchInboxVerifier on L1 mainnet forks (archive RPC, fixtures < 8191 blocks old)
 bun run prove <addr> http://localhost:8202  # one name through a running gateway (its /status names the chain), verified on an L1 fork (scripts/prove.ts; --public: no keys)
-bun run indexer:optimism   # / gateway:optimism on :8100 / :8200; linea :8101 / :8201, base :8102 / :8202, base-inbox :8103 / :8203, arbitrum :8104 / :8204, celo :8105 / :8205, scroll :8107 / :8207, robinhood :8108 / :8208; gateway:worker serves them all on :8787
+bun run indexer:optimism   # / gateway:optimism on :8100 / :8200; linea :8101 / :8201, base :8102 / :8202, base-inbox :8103 / :8203, arbitrum :8104 / :8204, celo :8105 / :8205, scroll :8107 / :8207, robinhood :8108 / :8208, ink :8109 / :8209; gateway:worker serves them all on :8787
 ```
 
 Run `bun run check`, `bun run lint` and `bun run test` before finishing a change.

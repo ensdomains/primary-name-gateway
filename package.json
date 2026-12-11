@@ -41,6 +41,8 @@
 		"gateway:worker": "bun run --cwd packages/gateway-worker dev",
 		"gateway:scroll": "GATEWAY_PORT=8207 INDEXER_URL=http://localhost:8107 bun packages/registrar-gateway/src/main.ts",
 		"indexer:robinhood": "INDEXER_CHAIN=robinhood INDEXER_PORT=8108 bun packages/registrar-indexer/src/index.ts",
+		"indexer:ink": "INDEXER_CHAIN=ink INDEXER_PORT=8109 bun packages/registrar-indexer/src/index.ts",
+		"gateway:ink": "GATEWAY_PORT=8209 INDEXER_URL=http://localhost:8109 bun packages/registrar-gateway/src/main.ts",
 		"gateway:robinhood": "GATEWAY_PORT=8208 INDEXER_URL=http://localhost:8108 bun packages/registrar-gateway/src/main.ts"
 	},
 	"devDependencies": {
