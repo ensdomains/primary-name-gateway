@@ -27,6 +27,7 @@ The early delays add up the time between commitments (every), the age of the L2 
 | chain | kind | every | trust | delay |
 |---|---|---|---|---|
 | [Celo](docs/chains/celo.md)<br>(42220) | `op`<br>dispute games<br>(output roots) | 30 min | OP Succinct Lite: a challenge is answered with a ZK proof; listed proposers and challengers | `minAgeSec`<br>• `0`: ~7 days (finalized)<br>• `T`: T + ~30–60 min |
+| [Ink](docs/chains/ink.md)<br>(57073) | `op`<br>dispute games<br>(super roots) | 12 h | fault proofs (Optimism's games) | `minAgeSec`<br>• `0`: ~7–7.5 days (finalized)<br>• `T`: T + up to ~12 h |
 | [Robinhood Chain](docs/chains/robinhood.md)<br>(4663) | `arbitrum`<br>BoLD assertions | 32 min | fault proofs (BoLD); two listed validators | `minAgeL1Blocks`<br>• `0`: ~6.5 days (confirmed)<br>• `N`: N × 12 s + ~45 min–1.3 h |
 
 ### Other
@@ -112,6 +113,8 @@ bun run indexer:scroll      # :8107
 bun run gateway:scroll      # :8207
 bun run indexer:robinhood   # :8108 (docs/chains/robinhood.md: needs an archive proof RPC)
 bun run gateway:robinhood   # :8208
+bun run indexer:ink         # :8109
+bun run gateway:ink         # :8209
 bun run gateway:worker      # :8787, every chain above in a local Cloudflare Worker (docs/durable-objects.md#setup)
 ```
 
