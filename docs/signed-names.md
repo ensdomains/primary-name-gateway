@@ -26,7 +26,7 @@ What limits it:
 
 ## Finding them
 
-[`scripts/signed-names.ts`](../scripts/signed-names.ts) checks every name set on the five chains with a registrar (Optimism, Base, Arbitrum, Linea, Scroll):
+[`scripts/signed-names.ts`](../scripts/signed-names.ts) checks every name set on the five chains with ENS's registrar (Optimism, Base, Arbitrum, Linea, Scroll; Celo, Robinhood Chain and Ink have none yet):
 
 ```sh
 bun scripts/signed-names.ts                  # all five; or name some: optimism base ...
